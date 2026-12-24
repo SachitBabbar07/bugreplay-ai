@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file:">
+<title>Cart removal · BugReplay AI</title>
+<style>
+* { box-sizing:border-box }
+:root {
+  color-scheme:dark;
+  --muted:#a2adb9; --thin:#2b3440; --mint:#7fe1bf;
+  background:#101419; color:#eff2f7;
+  font:15px/1.5 system-ui,sans-serif;
+}
+body { margin:0 auto; width:min(1090px,92%); padding-bottom:40px }
+header, nav, h2, .meta { display:flex; align-items:center; gap:12px }
+header { justify-content:space-between; padding:21px 0; border-bottom:1px solid var(--thin) }
+header strong { font-size:18px; letter-spacing:-.5px }
+nav svg { color:var(--mint) }
+a { color:var(--mint); text-underline-offset:4px }
+header a { font-size:13px; text-decoration:none; border:1px solid #3d5051; padding:6px 12px; border-radius:6px }
+header a:hover { background:#213737 }
+.meta { margin-top:30px; color:var(--muted); font:12px/1.4 ui-monospace,Consolas,monospace;
+        flex-wrap:wrap; gap:7px 23px }
+.meta span:first-child { color:var(--mint); font-weight:600; letter-spacing:1px }
+h1 { margin:9px 0 5px; font-size:clamp(25px,3vw,34px); line-height:1.22; letter-spacing:-.9px }
+p { margin:0; color:#bfccd9 }
+section { margin:29px 0 }
+h2 { margin:0 0 10px; font-size:19px; letter-spacing:-.25px }
+small { color:var(--muted); font-size:13px; font-weight:400; letter-spacing:0 }
+.table { background:#171d24; border:1px solid var(--thin); border-radius:9px; overflow:hidden }
+.grid {
+  display:grid; grid-template-columns:1.35fr 1fr 1fr 1fr 1fr 1.35fr;
+  gap:8px; align-items:center; padding:10px 20px;
+}
+.head { font-size:12px; font-weight:600; color:var(--muted); background:#1d242c }
+summary { list-style:none; border-top:1px solid var(--thin); cursor:pointer; font-size:14px }
+summary::-webkit-details-marker { display:none }
+summary:hover, details[open] summary { background:#202933 }
+summary:focus-visible { outline:2px solid var(--mint); outline-offset:-3px }
+summary strong { font-weight:600 }
+summary strong::before { display:inline-block; content:'›'; width:17px; color:var(--muted); font-size:17px }
+details[open] summary strong::before { transform:rotate(90deg); transform-origin:25% 53% }
+.num { font-family:ui-monospace,Consolas,monospace; font-size:14px; font-variant-numeric:tabular-nums }
+b { font:600 12px system-ui,sans-serif; color:#ffdd95; padding:4px 10px; border-radius:5px; background:#423622 }
+.PASS { color:#8de8c5; background:#153b32 }
+.FAIL { color:#ffb2a1; background:#472c2e }
+.claim { color:#c1cad6 }
+.proof { padding:20px; border-top:1px solid var(--thin) }
+.frames, ol { display:flex; flex-wrap:wrap; gap:14px; margin:15px 0 0; padding:0 }
+.frames a { flex:1; min-width:min(280px,100%); font-size:13px }
+.frames img { width:100%; display:block; border-radius:5px; margin-bottom:4px }
+ol { padding-left:18px; column-gap:33px; font-size:14px }
+footer { font-size:14px; color:var(--muted); line-height:1.7 }
+footer strong { color:#dbe3ed }
+@media(max-width:830px){
+  .grid { padding:11px; grid-template-columns:repeat(3,1fr); gap:12px 6px }
+  .head { display:none }
+  summary strong { grid-column:1; grid-row:1 }
+  summary span:nth-child(5) { grid-row:1; grid-column:2; text-align:center }
+  .claim { grid-column:3; grid-row:1; font-size:12px; text-align:right }
+  .num::before { display:block; font:12px system-ui; color:var(--muted); margin-bottom:4px }
+  .num:nth-child(2)::before { content:"Before" }
+  .num:nth-child(3)::before { content:"Expected" }
+  .num:nth-child(4)::before { content:"Observed" }
+  .num,summary { font-size:clamp(11px,3vw,14px) }
+  .UNVERIFIED { font-size:10px; padding:4px }
+}
+</style>
+</head>
+<body>
+<header>
+  <nav aria-label="Project">
+    <svg width="27" height="27" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <path d="M6 10a10 10 0 1 1 0 9M2 4l3 8 8-3" stroke="currentColor" stroke-width="2.5"/>
+      <path d="M13 11v8l6-4z" fill="currentColor"/>
+    </svg>
+    <strong>BugReplay AI</strong>
+  </nav>
+  <a href="evidence.json" download>Download JSON ↓</a>
+</header>
+<main>
+  <div class="meta"><span>COMPARISON</span><span>Cart / Remove line</span><span>$date UTC</span></div>
+  <h1>$headline</h1>
+  <p>$message</p>
+  $panels
+</main>
+<footer>
+  <strong>Subtotal</strong> checks the retained item sum.
+  <strong>Stale amount</strong> asks whether the original subtotal stayed unchanged.<br>
+  Expand any build for the recorded steps and available frames. Synthetic shop · Chromium · Deterministic run
+</footer>
+</body>
+</html>
