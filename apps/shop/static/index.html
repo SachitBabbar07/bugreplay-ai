@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fieldwork • Test store</title>
+  <link rel="stylesheet" href="/shop.css">
+  <script defer src="/shop.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><span aria-hidden="true">◩</span> Fieldwork</div>
+    <span class="tag">Test store</span>
+  </header>
+  <main>
+    <section aria-labelledby="collection">
+      <p class="kicker">Desk collection</p>
+      <h1 id="collection">Work essentials</h1>
+      <div class="products">
+        <article id="laptop">
+          <div class="illustration laptop" aria-hidden="true">
+            <svg viewBox="0 0 240 180">
+              <rect x="42" y="30" width="156" height="105" rx="7" fill="#172329"/>
+              <rect x="48" y="36" width="144" height="92" rx="2" fill="#8eaba4"/>
+              <path d="M48 118L94 60L165 128H48Z" fill="#d3e7c5"/>
+              <path d="M77 128L166 44L192 72V128Z" fill="#385a56"/>
+              <path d="M104 128L192 80V128Z" fill="#143b37"/>
+              <path d="M42 135H198L222 144H18Z" fill="#93a099"/>
+              <path d="M18 144H222L213 149H27Z" fill="#556560"/>
+              <path d="M100 136H140L144 139H96Z" fill="#c5cec9"/>
+            </svg>
+          </div>
+          <h2>Field Laptop</h2>
+          <p class="note">14-inch · Slate</p>
+          <p class="price"></p>
+          <button type="button" disabled>Add to cart</button>
+        </article>
+        <article id="mouse">
+          <div class="illustration mouse" aria-hidden="true">
+            <svg viewBox="0 0 240 180">
+              <g transform="rotate(24 120 90)">
+                <rect x="84" y="31" width="79" height="130" rx="39" fill="#c6bdb0"/>
+                <rect x="80" y="24" width="79" height="130" rx="39" fill="#2b3737"/>
+                <rect x="80" y="24" width="76" height="125" rx="38" fill="#485553"/>
+                <path d="M118 24V75M81 89Q118 71 156 89" stroke="#222e2e" fill="none"/>
+                <rect x="113" y="43" width="10" height="25" rx="5" fill="#a4b5b0"/>
+              </g>
+            </svg>
+          </div>
+          <h2>Arc Mouse</h2>
+          <p class="note">Wireless · Graphite</p>
+          <p class="price"></p>
+          <button type="button" disabled>Add to cart</button>
+        </article>
+      </div>
+    </section>
+    <section class="cart" aria-label="Shopping cart" aria-busy="true">
+      <div class="cart-header">
+        <h2>Your cart</h2>
+        <button type="button" id="reset" class="link" disabled>Reset</button>
+      </div>
+      <div id="rows"></div>
+      <div class="total">Subtotal <strong data-testid="subtotal"></strong></div>
+      <p class="note">Merchandise only. No taxes, discounts or delivery fees.</p>
+      <p role="status" aria-live="polite">Loading catalog…</p>
+    </section>
+  </main>
+</body>
+</html>
