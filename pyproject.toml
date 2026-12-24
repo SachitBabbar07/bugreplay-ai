@@ -1,0 +1,31 @@
+[project]
+name = "bugreplay-ai"
+version = "0.1.0"
+description = "Controlled browser experiments for validating functional regression tests"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.168.4",
+    "pydantic==2.14.4",
+    "playwright==1.66.1",
+    "uvicorn==0.58.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx==0.29.0",
+    "pytest==9.2.0",
+    "ruff>=0.14,<1",
+]
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-markers"
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["browser: runs real Chromium against the local shop"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
