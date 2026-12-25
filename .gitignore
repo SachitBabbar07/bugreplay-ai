@@ -7,6 +7,7 @@
 /tmp/
 /private/
 /evaluation/holdout/
+/cart-plan.json
 # Development and generated state
 .env*
 !.env.example

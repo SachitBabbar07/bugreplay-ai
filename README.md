@@ -24,6 +24,18 @@ Open the printed `index.html` path. Expand a row to compare the screenshots, pri
 
 The command launches eight browser cases and exits successfully when the checks could be evaluated. Some **business checks should fail** in this controlled experiment. An unverified measurement causes a nonzero exit. Use the automated test suite to enforce the expected outcomes across all builds.
 
+## Inspect the plan
+
+Preview a plan, check a JSON file offline, or try a different quantity in the controlled experiment.
+
+```powershell
+uv run --frozen python -m bugreplay plan --quantity 3 | Set-Content -Encoding utf8 cart-plan.json
+uv run --frozen python -m bugreplay validate cart-plan.json
+uv run --frozen python -m bugreplay compare --variation 3
+```
+
+`validate` checks the file without opening a browser. `compare` constructs its own validated plans for one mouse and the selected variation. The CLI never executes an imported file. The SHA-256 identifier from validation lets you match an unchanged preview to the plan in the run's JSON evidence. See [plan rules and evidence](docs/PLANS.md) for the six operations and failure behavior.
+
 ## Why the second case matters
 
 The cart contains a ₹50,000 laptop and a ₹1,000 mouse. There are no discounts, fees, delivery charges or quantity price breaks. Removing the entire mouse line should leave exactly the laptop price.
@@ -62,7 +74,7 @@ Run `uv run --frozen pytest -m "not browser"` for the faster API and verificatio
 
 ## Current limits
 
-The project currently uses a fixed, deterministic browser journey and synthetic data. Each case gets a new browser process, a fresh context and a local loopback target. Browser routing is a secondary guard. The lab cannot safely run arbitrary websites and exposes no user-entered target URL.
+The project currently supports one policy for removing an entire cart line. Every build receives the same typed plan for a given quantity. Each case gets a new browser process, a fresh context and an active local shop binding. Browser routing is a secondary guard. The lab cannot safely run arbitrary websites and exposes no user-entered target URL.
 
 Natural-language planning, standalone regression export, approvals, durable jobs, the live web application and broader evaluation are planned. The screenshot documents local execution of the authored examples. It does not establish accuracy on unseen reports.
 

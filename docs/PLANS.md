@@ -1,0 +1,54 @@
+# Cart execution plans
+
+A plan defines what to do, what to read and which readings a rule may use. It has no URL, selector, script, credentials, expected price or predicted verdict. The same plan runs on each build. The verifier calculates the amount independently.
+
+## Example
+
+This is the default quantity variation printed by `python -m bugreplay plan --quantity 2`.
+
+```json
+{
+  "rule": "cart.remove_line.retained_sum.v1",
+  "quantity": 2,
+  "steps": [
+    {"op": "open_shop"},
+    {"op": "add", "sku": "laptop"},
+    {"op": "add", "sku": "mouse"},
+    {"op": "increase", "sku": "mouse"},
+    {"op": "read_cart"},
+    {"op": "remove_line", "sku": "mouse"},
+    {"op": "read_cart"},
+    {"op": "verify_removal", "before_step": 5, "after_step": 7}
+  ]
+}
+```
+
+The quantity is the number of mice on a single line. The step numbers start at one. Step 5 captures the two lines and their subtotal. Step 7 captures the remaining cart. Step 8 evaluates those observations. Pointing to step 6 would be invalid because clicking a button does not produce a cart reading.
+
+## Allowed operations
+
+| Operation | Preconditions and effects |
+| --- | --- |
+| `open_shop` | First step only. Open the process-owned shop and require an empty cart. |
+| `add` | Add the laptop and mouse once each, in either order. |
+| `increase` | Increase an existing mouse line by one, up to three units. |
+| `read_cart` | Capture the visible rows, quantities, unit prices and subtotal immediately before or after removal. |
+| `remove_line` | Remove the whole mouse line once. The starting quantities must match the plan. |
+| `verify_removal` | Last step only. Reference the two readings in order. Report the arithmetic check and the stale-subtotal complaint separately. |
+
+The [contract](../bugreplay/plan.py) rejects duplicate JSON keys, unknown operations, unexpected fields, string quantities, references to future steps and inconsistent transitions. Plan files must be UTF-8, at most 8,192 bytes. The general ceiling is 20 steps. This policy uses seven to nine steps. A change in order or quantity changes the plan identifier. A different JSON indentation does not. The digest identifies plan content. It does not grant permission to execute.
+
+## Execution boundary
+
+- The [runner](../bugreplay/browser.py) revalidates the plan and requires a live binding issued by the local shop harness before launching Chromium. Bindings expire when the shop stops.
+- The [traffic policy](../bugreplay/traffic.py) allows the main page, CSS, script and catalog once each. A planned click permits one matching cart update by action and product. Unexpected requests and redirects stop the experiment. Service workers are blocked.
+- Stable role names and row-scoped buttons must resolve to exactly one control. A missing or duplicated control stops the case before clicking. New locators cannot be supplied by a plan.
+- These checks are for synthetic local fixtures only. They are not a general network sandbox. A separate containment layer is required before considering other targets.
+
+## Reading the evidence
+
+`evidence.json` schema version 2 includes a `plans` dictionary indexed by digest. Each case under `builds` records its `plan_digest`, numbered completed events, optional `stopped_at_step`, observations, assessment and screenshot byte count. The HTML report shows a short digest in the expanded row. A comparison with inconsistent plan identities or quantities is rejected.
+
+The runner attempts two 1200 × 730 viewport images with a combined 8 MiB limit per case. A missing optional frame creates a warning. An unreadable price or an unconfirmed line removal prevents an arithmetic conclusion. A failed browser operation or blocked request yields `EXECUTION_FAILED`. Keep the evidence folder local.
+
+To explore the guardrails, edit a copy of the example so `before_step` points at step 6. Run `python -m bugreplay validate cart-plan.json`. Validation should exit with code 2 before creating artifacts. The test suite also checks that a valid plan with reversed setup order actually changes the recorded browser actions.
