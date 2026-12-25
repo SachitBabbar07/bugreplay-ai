@@ -1,4 +1,4 @@
-"""Run an explicitly requested, fixed cart comparison in the local lab."""
+"""Preview and validate cart plans, or run a built-in comparison in the local lab."""
 
 import argparse
 from datetime import UTC, datetime
@@ -11,6 +11,7 @@ from apps.shop.cart import Build
 from apps.shop.server import live_shop
 
 from .browser import Leg, measure
+from .plan import MAX_PLAN_BYTES, parse_plan, removal_plan
 from .report import write_report
 from .verification import Check
 
@@ -43,10 +44,26 @@ def run_panel(folder: Path) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compare local synthetic shopping carts.")
-    parser.add_argument(
-        "command", choices=["compare"], help="Launch eight isolated local browser cases."
-    )
-    parser.parse_args()
+    commands = parser.add_subparsers(dest="command", required=True)
+    preview = commands.add_parser("plan", help="Print a built-in cart plan as JSON.")
+    preview.add_argument("--quantity", type=int, choices=(1, 2, 3), default=1)
+    validate = commands.add_parser("validate", help="Check a JSON plan without running it.")
+    validate.add_argument("file", type=Path)
+    commands.add_parser("compare", help="Launch eight isolated local browser cases.")
+    args = parser.parse_args()
+    if args.command == "plan":
+        print(removal_plan(args.quantity).model_dump_json(indent=2))
+        return
+    if args.command == "validate":
+        try:
+            with args.file.open("rb") as stream:
+                plan = parse_plan(stream.read(MAX_PLAN_BYTES + 1))
+        except OSError:
+            parser.error("Could not read the plan file.")
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(f"Valid {plan.rule} ({len(plan.steps)} steps) SHA-256 {plan.digest}")
+        return
     folder = Path("artifacts") / uuid4().hex
     complete = run_panel(folder)
     print(f"Report: {(folder / 'index.html').resolve()}")
