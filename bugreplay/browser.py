@@ -1,15 +1,18 @@
-"""First reviewed browser journey. Only a locally bound synthetic shop is supported."""
+"""Interpret reviewed actions against a live, process-owned test shop."""
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
-from urllib.parse import urlsplit
+from typing import assert_never
 
-from playwright.sync_api import BrowserContext, Locator, Page, Playwright, Route, expect
 from playwright.sync_api import Error as BrowserError
+from playwright.sync_api import Locator, Page, Playwright, expect
 
+from apps.shop.server import ShopBinding, require_live_origin
+
+from .plan import Add, CartPlan, Increase, OpenShop, ReadCart, RemoveLine, VerifyRemoval
+from .traffic import ShopTraffic
 from .verification import (
     Assessment,
     Cart,
@@ -21,9 +24,17 @@ from .verification import (
     read_paise,
 )
 
+FRAME_BUDGET_BYTES = 8 * 1024 * 1024
+PRODUCTS = {"laptop": "Field Laptop", "mouse": "Arc Mouse"}
+
+
+class ControlError(Exception):
+    """A required control is missing or ambiguous."""
+
 
 @dataclass(frozen=True)
 class Event:
+    step: int
     action: str
     at: str
     elapsed_ms: int
@@ -33,41 +44,28 @@ class Event:
 @dataclass
 class Leg:
     quantity: int
+    plan_digest: str
     events: list[Event] = field(default_factory=list)
     frames: list[str] = field(default_factory=list)
+    frame_bytes: int = 0
     warnings: list[str] = field(default_factory=list)
     before: Cart | None = None
     after: Cart | None = None
     assessment: Assessment | None = None
     browser_version: str | None = None
+    stopped_at_step: int | None = None
     elapsed_ms: int = 0
-
-
-def restrict_requests(context: BrowserContext, origin: str, denied: list[str]) -> None:
-    parsed = urlsplit(origin)
-    if parsed.port is None or origin != f"http://127.0.0.1:{parsed.port}":
-        raise ValueError("Expected the synthetic shop's loopback binding.")
-    allowed = {("GET", origin + path) for path in ("/", "/shop.css", "/shop.js", "/catalog")} | {
-        ("POST", origin + "/cart")
-    }
-
-    def handle(route: Route) -> None:
-        request = route.request
-        if (request.method, request.url) in allowed and request.redirected_from is None:
-            route.continue_()
-        else:
-            denied.append("Unexpected browser request.")
-            route.abort()
-
-    context.route("**/*", handle)
-    context.route_web_socket("**/*", lambda ws: ws.close())
 
 
 def observe(cart: Locator) -> Cart:
     rows = cart.locator('[data-testid^="line-"]')
+    if rows.count() > len(PRODUCTS):
+        raise EvidenceGap("Unexpected number of cart lines.")
     lines = []
     for row in rows.all():
         sku = (row.get_attribute("data-testid") or "").removeprefix("line-")
+        if sku not in PRODUCTS:
+            raise EvidenceGap("Unknown product in cart.")
         count = row.get_by_test_id("quantity").inner_text()
         if count not in {"1", "2", "3"}:
             raise EvidenceGap("Unreadable line quantity.")
@@ -78,65 +76,100 @@ def observe(cart: Locator) -> Cart:
 
 def _capture(page: Page, folder: Path, leg: Leg, name: str) -> None:
     try:
-        page.screenshot(path=folder / name, animations="disabled", full_page=True)
+        frame = page.screenshot(animations="disabled", full_page=False)
+        if leg.frame_bytes + len(frame) > FRAME_BUDGET_BYTES:
+            leg.warnings.append(f"Skipped {name} because it would exceed the screenshot limit.")
+            return
+        (folder / name).write_bytes(frame)
+        leg.frame_bytes += len(frame)
         leg.frames.append(name)
     except (BrowserError, OSError):
         leg.warnings.append("An optional frame could not be saved.")
 
 
-def _journey(
-    page: Page, origin: str, folder: Path, leg: Leg, record: Callable[[str, int | None], None]
-) -> None:
-    cart = page.get_by_role("region", name="Shopping cart")
-    response = page.goto(origin + "/", wait_until="domcontentloaded")
-    if response is None or not response.ok:
-        raise BrowserError("Shop unavailable")
-    expect(cart).to_have_attribute("data-revision", "0", timeout=4000)
-    record("Open fresh shop", response.status)
-    if observe(cart) != Cart((), 0):
-        raise EvidenceGap("The new cart was not empty.")
-
-    actions = ["Add Field Laptop", "Add Arc Mouse"]
-    actions.extend(["Increase Arc Mouse"] * (leg.quantity - 1))
-    actions.append("Remove Arc Mouse")
-    for revision, action in enumerate(actions, start=1):
-        if action == "Remove Arc Mouse":
-            leg.before = observe(cart)
-            _capture(page, folder, leg, "before.png")
-        button = page.get_by_role("button", name=action, exact=True)
-        with page.expect_response(origin + "/cart") as pending:
-            button.click()
-        result = pending.value
-        record(action, result.status)
-        if not result.ok:
-            raise BrowserError("Cart mutation rejected")
-        # Wait for an acknowledged render, never for the expected money value.
-        try:
-            expect(cart).to_have_attribute("data-revision", str(revision), timeout=4000)
-            expect(cart).to_have_attribute("aria-busy", "false", timeout=4000)
-        except AssertionError as exc:
-            raise EvidenceGap("The cart did not settle after the update.") from exc
-
-    leg.after = observe(cart)
-    _capture(page, folder, leg, "after.png")
-    record("Read remaining rows and subtotal", None)
+def _mutate(
+    traffic: ShopTraffic, cart: Locator, step: Add | Increase | RemoveLine, revision: int
+) -> tuple[str, int]:
+    product = PRODUCTS[step.sku]
+    if isinstance(step, Add):
+        scope = traffic.page.locator(f"article#{step.sku}")
+        label = f"Add {product}"
+        operation = "add"
+    else:
+        scope = cart.get_by_test_id(f"line-{step.sku}")
+        label = f"Increase {product}" if isinstance(step, Increase) else f"Remove {product}"
+        operation = "add" if isinstance(step, Increase) else "remove"
+    button = scope.get_by_role("button", name=label, exact=True)
+    matches = button.count()
+    if matches != 1:
+        raise ControlError(f"Expected one {label} control, found {matches}.")
+    traffic.permit_click(operation, step.sku)
+    with traffic.page.expect_response(traffic.origin + "/cart") as pending:
+        button.click()
+    result = pending.value
+    traffic.check()
+    if not result.ok:
+        raise BrowserError("Cart mutation rejected")
+    # Wait for an acknowledged render, never for the expected money value.
+    try:
+        expect(cart).to_have_attribute("data-revision", str(revision), timeout=4000)
+        expect(cart).to_have_attribute("aria-busy", "false", timeout=4000)
+    except AssertionError as exc:
+        raise EvidenceGap("The cart did not settle after the update.") from exc
+    return label, result.status
 
 
-def measure(playwright: Playwright, origin: str, quantity: int, folder: Path) -> Leg:
-    """Measure one leg. The shop implementation identifier never enters the checker."""
-    if type(quantity) is not int or quantity not in {1, 2, 3}:
-        raise ValueError("Use a whole quantity from 1 to 3.")
+def _journey(traffic: ShopTraffic, plan: CartPlan, folder: Path, leg: Leg, start: float) -> None:
+    page = traffic.page
+    cart = page.get_by_role("region", name="Shopping cart", exact=True)
+    revision = 0
+    readings: dict[int, Cart] = {}
+    for number, step in enumerate(plan.steps, start=1):
+        leg.stopped_at_step = number
+        status = None
+        if isinstance(step, OpenShop):
+            response = page.goto(traffic.origin + "/", wait_until="domcontentloaded")
+            if response is None or not response.ok:
+                raise BrowserError("Shop unavailable")
+            expect(cart).to_have_attribute("data-revision", "0", timeout=4000)
+            if observe(cart) != Cart((), 0):
+                raise EvidenceGap("The new cart was not empty.")
+            label, status = "Open fresh shop", response.status
+        elif isinstance(step, Add | Increase | RemoveLine):
+            revision += 1
+            label, status = _mutate(traffic, cart, step, revision)
+        elif isinstance(step, ReadCart):
+            traffic.check()
+            snapshot = readings[number] = observe(cart)
+            if leg.before is None:
+                leg.before = snapshot
+                label = "Read initial rows and subtotal"
+                _capture(page, folder, leg, "before.png")
+            else:
+                leg.after = snapshot
+                label = "Read remaining rows and subtotal"
+                _capture(page, folder, leg, "after.png")
+        elif isinstance(step, VerifyRemoval):
+            leg.assessment = assess_removal(
+                readings[step.before_step], readings[step.after_step], plan.quantity
+            )
+            label = "Verify subtotal and reported symptom"
+        else:
+            assert_never(step)
+        traffic.check()
+        elapsed = round((monotonic() - start) * 1000)
+        leg.events.append(Event(number, label, datetime.now(UTC).isoformat(), elapsed, status))
+        leg.stopped_at_step = None
+
+
+def measure(playwright: Playwright, binding: ShopBinding, plan: CartPlan, folder: Path) -> Leg:
+    """Validate both inputs before creating a run directory or launching Chromium."""
+    plan = CartPlan.model_validate(plan)
+    require_live_origin(binding)
     folder.mkdir(parents=True, exist_ok=False)
     start = monotonic()
-    leg = Leg(quantity)
-    denied: list[str] = []
-
-    def elapsed() -> int:
-        return round((monotonic() - start) * 1000)
-
-    def record(action: str, status: int | None) -> None:
-        leg.events.append(Event(action, datetime.now(UTC).isoformat(), elapsed(), status))
-
+    leg = Leg(plan.quantity, plan.digest)
+    traffic = None
     try:
         browser = playwright.chromium.launch(chromium_sandbox=True, timeout=12000)
         try:
@@ -150,25 +183,26 @@ def measure(playwright: Playwright, origin: str, quantity: int, folder: Path) ->
                 permissions=[],
             )
             try:
-                restrict_requests(context, origin, denied)
                 context.set_default_timeout(4500)
-                _journey(context.new_page(), origin, folder, leg, record)
+                traffic = ShopTraffic(context.new_page(), binding)
+                _journey(traffic, plan, folder, leg, start)
             finally:
                 context.close()
         finally:
             browser.close()
-        if leg.before is None or leg.after is None:
-            raise EvidenceGap("Missing cart observation.")
-        leg.assessment = assess_removal(leg.before, leg.after, quantity)
     except EvidenceGap as exc:
         leg.assessment = Assessment(Verdict.INCONCLUSIVE, Check.UNVERIFIED, str(exc))
+    except ControlError as exc:
+        leg.assessment = Assessment(Verdict.EXECUTION_FAILED, Check.UNVERIFIED, str(exc))
     except (BrowserError, AssertionError) as exc:
         leg.assessment = Assessment(
             Verdict.EXECUTION_FAILED,
             Check.UNVERIFIED,
             f"Browser operation failed after {len(leg.events)} events ({type(exc).__name__}).",
         )
-    if denied:
-        leg.assessment = Assessment(Verdict.EXECUTION_FAILED, Check.UNVERIFIED, denied[0])
-    leg.elapsed_ms = elapsed()
+    if traffic and traffic.blocked:
+        leg.assessment = Assessment(
+            Verdict.EXECUTION_FAILED, Check.UNVERIFIED, "Blocked unexpected shop traffic."
+        )
+    leg.elapsed_ms = round((monotonic() - start) * 1000)
     return leg

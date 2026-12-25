@@ -7,6 +7,7 @@ from pathlib import Path
 from string import Template
 
 from .browser import Leg
+from .plan import CartPlan
 from .verification import Check, Verdict
 
 
@@ -46,10 +47,11 @@ def _row(build: str, leg: Leg) -> str:
         if frame in leg.frames
     )
     steps = "".join(
-        f"<li>{escape(item.action)} <small>+{item.elapsed_ms} ms</small></li>"
+        f'<li value="{item.step}">{escape(item.action)} <small>+{item.elapsed_ms} ms</small></li>'
         for item in leg.events
     )
     warnings = "".join(f"<p>{escape(warning)}</p>" for warning in leg.warnings)
+    stopped = f"Stopped at step {leg.stopped_at_step}. " if leg.stopped_at_step else ""
     outcome = decision.check.value
     return f"""
     <details>
@@ -62,7 +64,9 @@ def _row(build: str, leg: Leg) -> str:
         <span class="claim">{claim}</span>
       </summary>
       <div class="proof">
-        <strong>{escape(decision.reason)}</strong>
+        <strong>{stopped}{escape(decision.reason)}</strong>
+        <p><small title="{escape(leg.plan_digest)}">Plan {escape(leg.plan_digest[:12])}</small>
+           <small> · {leg.elapsed_ms} ms · {leg.frame_bytes:,} screenshot bytes</small></p>
         {warnings}
         <div class="frames">{frames}</div>
         <ol>{steps}</ol>
@@ -82,7 +86,7 @@ def _finding(legs: dict[str, list[Leg]]) -> tuple[str, str]:
                 direction = "high" if delta > 0 else "low"
                 return (
                     f"{_build_label(build)} passes with one mouse, fails with "
-                    f"{'two' if leg.quantity == 2 else leg.quantity}.",
+                    f"{'two' if leg.quantity == 2 else 'three'}.",
                     f"Removing the whole line leaves the subtotal {money(abs(delta))} too "
                     f"{direction}. Expected {money(result.expected_paise)}, "
                     f"observed {money(leg.after.subtotal_paise)}.",
@@ -93,11 +97,17 @@ def _finding(legs: dict[str, list[Leg]]) -> tuple[str, str]:
     )
 
 
-def write_report(folder: Path, legs: dict[str, list[Leg]], started_at: str) -> None:
+def write_report(
+    folder: Path, legs: dict[str, list[Leg]], started_at: str, plans: tuple[CartPlan, ...]
+) -> None:
+    expected = [(plan.quantity, plan.digest) for plan in plans]
+    if any([(leg.quantity, leg.plan_digest) for leg in runs] != expected for runs in legs.values()):
+        raise ValueError("Cannot compare evidence from different plan revisions.")
     data = {
-        "schema_version": 1,
+        "schema_version": 2,
         "started_at": started_at,
-        "rule": "cart.remove_line.retained_sum.v1",
+        "rule": plans[0].rule,
+        "plans": {plan.digest: plan.model_dump(mode="json") for plan in plans},
         "builds": {key: [asdict(leg) for leg in runs] for key, runs in legs.items()},
     }
     (folder / "evidence.json").write_text(json.dumps(data, indent=2), encoding="utf-8")

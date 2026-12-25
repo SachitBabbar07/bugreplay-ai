@@ -54,8 +54,24 @@ def create_shop(build: Build) -> FastAPI:
     return app
 
 
+class ShopBinding:
+    """Process-local identity. A URL or a newly constructed token grants no access."""
+
+    __slots__ = ()
+
+
+_active_shops: dict[ShopBinding, str] = {}
+
+
+def require_live_origin(binding: ShopBinding) -> str:
+    origin = _active_shops.get(binding) if type(binding) is ShopBinding else None
+    if origin is None:
+        raise ValueError("Expected a live synthetic shop binding.")
+    return origin
+
+
 @contextmanager
-def live_shop(build: Build) -> Iterator[str]:
+def live_shop(build: Build) -> Iterator[ShopBinding]:
     """Keep the OS-assigned port reserved between binding and server startup."""
     with socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -63,6 +79,7 @@ def live_shop(build: Build) -> Iterator[str]:
             uvicorn.Config(create_shop(build), access_log=False, log_config=None, ws="none")
         )
         worker = Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        binding = ShopBinding()
         worker.start()
         try:
             deadline = monotonic() + 8
@@ -70,8 +87,10 @@ def live_shop(build: Build) -> Iterator[str]:
                 if not worker.is_alive() or monotonic() >= deadline:
                     raise RuntimeError("Local shop did not start.")
                 sleep(0.02)
-            yield f"http://127.0.0.1:{sock.getsockname()[1]}"
+            _active_shops[binding] = f"http://127.0.0.1:{sock.getsockname()[1]}"
+            yield binding
         finally:
+            _active_shops.pop(binding, None)
             server.should_exit = True
             worker.join(timeout=5)
             if worker.is_alive():

@@ -16,7 +16,10 @@ from .report import write_report
 from .verification import Check
 
 
-def run_panel(folder: Path) -> bool:
+def run_panel(folder: Path, variation: int = 2) -> bool:
+    if variation not in (2, 3):
+        raise ValueError("Compare one mouse with two or three.")
+    plans = (removal_plan(1), removal_plan(variation))
     started_at = datetime.now(UTC).isoformat()
     folder.mkdir(parents=True, exist_ok=False)
     legs: dict[str, list[Leg]] = {}
@@ -24,9 +27,10 @@ def run_panel(folder: Path) -> bool:
     with sync_playwright() as playwright:
         for build in Build:
             legs[build.value] = []
-            with live_shop(build) as origin:
-                for quantity in (1, 2):
-                    leg = measure(playwright, origin, quantity, folder / f"{build}-{quantity}")
+            with live_shop(build) as binding:
+                for plan in plans:
+                    quantity = plan.quantity
+                    leg = measure(playwright, binding, plan, folder / f"{build}-{quantity}")
                     legs[build.value].append(leg)
                     decision = leg.assessment
                     if decision is None:
@@ -38,7 +42,7 @@ def run_panel(folder: Path) -> bool:
                         f"{decision.verdict.value:18} {decision.reason}",
                         flush=True,
                     )
-    write_report(folder, legs, started_at)
+    write_report(folder, legs, started_at, plans)
     return complete
 
 
@@ -49,7 +53,8 @@ def main() -> None:
     preview.add_argument("--quantity", type=int, choices=(1, 2, 3), default=1)
     validate = commands.add_parser("validate", help="Check a JSON plan without running it.")
     validate.add_argument("file", type=Path)
-    commands.add_parser("compare", help="Launch eight isolated local browser cases.")
+    compare = commands.add_parser("compare", help="Launch eight isolated local browser cases.")
+    compare.add_argument("--variation", type=int, choices=(2, 3), default=2)
     args = parser.parse_args()
     if args.command == "plan":
         print(removal_plan(args.quantity).model_dump_json(indent=2))
@@ -65,7 +70,7 @@ def main() -> None:
         print(f"Valid {plan.rule} ({len(plan.steps)} steps) SHA-256 {plan.digest}")
         return
     folder = Path("artifacts") / uuid4().hex
-    complete = run_panel(folder)
+    complete = run_panel(folder, args.variation)
     print(f"Report: {(folder / 'index.html').resolve()}")
     if not complete:
         raise SystemExit("Incomplete comparison. Inspect the evidence.")
