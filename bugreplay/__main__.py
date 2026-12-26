@@ -1,8 +1,10 @@
 """Preview and validate cart plans, or run a built-in comparison in the local lab."""
 
 import argparse
+import signal
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Event
 from uuid import uuid4
 
 from playwright.sync_api import sync_playwright
@@ -16,25 +18,35 @@ from .report import write_report
 from .verification import Check
 
 
-def run_panel(folder: Path, variation: int = 2) -> bool:
+def run_panel(folder: Path, variation: int = 2, *, cancel: Event | None = None) -> bool:
     if variation not in (2, 3):
         raise ValueError("Compare one mouse with two or three.")
     plans = (removal_plan(1), removal_plan(variation))
     started_at = datetime.now(UTC).isoformat()
     folder.mkdir(parents=True, exist_ok=False)
-    legs: dict[str, list[Leg]] = {}
+    if cancel is None:
+        cancel = Event()
+    legs: dict[str, list[Leg]] = {build.value: [] for build in Build}
     complete = True
+    write_report(folder, legs, started_at, plans, partial="running")
+    print(f"Report: {(folder / 'index.html').resolve()}", flush=True)
     with sync_playwright() as playwright:
         for build in Build:
-            legs[build.value] = []
+            if cancel.is_set():
+                break
             with live_shop(build) as binding:
                 for plan in plans:
+                    if cancel.is_set():
+                        break
                     quantity = plan.quantity
-                    leg = measure(playwright, binding, plan, folder / f"{build}-{quantity}")
-                    legs[build.value].append(leg)
+                    leg = measure(
+                        playwright, binding, plan, folder / f"{build}-{quantity}", cancel=cancel
+                    )
                     decision = leg.assessment
                     if decision is None:
                         raise RuntimeError("The runner did not return a decision.")
+                    legs[build.value].append(leg)
+                    write_report(folder, legs, started_at, plans, partial="running")
                     if decision.check == Check.UNVERIFIED:
                         complete = False
                     print(
@@ -42,6 +54,9 @@ def run_panel(folder: Path, variation: int = 2) -> bool:
                         f"{decision.verdict.value:18} {decision.reason}",
                         flush=True,
                     )
+    if cancel.is_set():
+        write_report(folder, legs, started_at, plans, partial="cancelled")
+        return False
     write_report(folder, legs, started_at, plans)
     return complete
 
@@ -70,8 +85,15 @@ def main() -> None:
         print(f"Valid {plan.rule} ({len(plan.steps)} steps) SHA-256 {plan.digest}")
         return
     folder = Path("artifacts") / uuid4().hex
-    complete = run_panel(folder, args.variation)
-    print(f"Report: {(folder / 'index.html').resolve()}")
+    cancel = Event()
+    previous = signal.signal(signal.SIGINT, lambda *_: cancel.set())
+    try:
+        complete = run_panel(folder, args.variation, cancel=cancel)
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    if cancel.is_set():
+        print("Comparison cancelled. Partial results saved.")
+        raise SystemExit(130)
     if not complete:
         raise SystemExit("Incomplete comparison. Inspect the evidence.")
 

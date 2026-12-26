@@ -22,6 +22,8 @@ uv run --frozen python -m bugreplay compare
 
 Open the printed `index.html` path. Expand a row to compare the screenshots, prices and action timings. Each run has its own directory under `artifacts/` with a machine-readable `evidence.json` and a local report. Keep its relative folders together.
 
+The report path appears at startup. Reload the page to see results after each case. Press **Ctrl+C** to stop the comparison. The CLI finishes cleanup, keeps earlier results, marks any interrupted case as cancelled and exits with code 130. Cases that never started have no measurements. Cancellation can take a few seconds while a browser operation returns.
+
 The command launches eight browser cases and exits successfully when the checks could be evaluated. Some **business checks should fail** in this controlled experiment. An unverified measurement causes a nonzero exit. Use the automated test suite to enforce the expected outcomes across all builds.
 
 ## Inspect the plan

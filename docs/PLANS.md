@@ -42,13 +42,34 @@ The [contract](../bugreplay/plan.py) rejects duplicate JSON keys, unknown operat
 
 - The [runner](../bugreplay/browser.py) revalidates the plan and requires a live binding issued by the local shop harness before launching Chromium. Bindings expire when the shop stops.
 - The [traffic policy](../bugreplay/traffic.py) allows the main page, CSS, script and catalog once each. A planned click permits one matching cart update by action and product. Unexpected requests and redirects stop the experiment. Service workers are blocked.
-- Stable role names and row-scoped buttons must resolve to exactly one control. A missing or duplicated control stops the case before clicking. New locators cannot be supplied by a plan.
+- Stable role names and row-scoped buttons must resolve to exactly one control. A late button may appear within the readiness window. The runner checks uniqueness again before clicking. A missing or duplicated control stops the case. New locators cannot be supplied by a plan.
 - These checks are for synthetic local fixtures only. They are not a general network sandbox. A separate containment layer is required before considering other targets.
+
+## Waiting and stopping
+
+Each mutation requires a successful cart response and a visible cart showing the next revision with `aria-busy="false"` in the same observation. The price plays no part in deciding when to read. This keeps a transient amount from becoming a finding and lets a settled wrong price fail immediately. The runner never retries a click to obtain better evidence.
+
+The local runner checks a 45-second case budget and a 5-second action budget at checkpoints. Browser startup has a 12-second timeout. Most browser operations have a 4.5-second timeout. Readiness waits allow up to 4 seconds, checking for cancellation every 200 ms while waiting. These limits are cooperative. An in-flight call or cleanup may finish later. There is no independent process watchdog in this version.
+
+| Observation | Result |
+| --- | --- |
+| Acknowledged change without a settled cart, or ambiguous money | `INCONCLUSIVE` and `UNVERIFIED` |
+| Missing or duplicate control, blocked traffic, browser crash or expired execution budget | `EXECUTION_FAILED` and `UNVERIFIED` |
+| Cancellation accepted during a case, including cleanup | `CANCELLED` and `UNVERIFIED` |
+| Settled cart with a changed but incorrect subtotal | `INCONCLUSIVE` for the unchanged-price symptom and `FAIL` for the amount |
+
+The context closes before its browser. A cleanup error adds a warning and prevents a successful result. On Windows a console interrupt can disconnect the driver before it acknowledges closure. The warning stays visible even when cancellation takes precedence.
 
 ## Reading the evidence
 
 `evidence.json` schema version 2 includes a `plans` dictionary indexed by digest. Each case under `builds` records its `plan_digest`, numbered completed events, optional `stopped_at_step`, observations, assessment and screenshot byte count. The HTML report shows a short digest in the expanded row. A comparison with inconsistent plan identities or quantities is rejected.
 
-The runner attempts two 1200 × 730 viewport images with a combined 8 MiB limit per case. A missing optional frame creates a warning. An unreadable price or an unconfirmed line removal prevents an arithmetic conclusion. A failed browser operation or blocked request yields `EXECUTION_FAILED`. Keep the evidence folder local.
+The CLI creates the report before starting the first case and updates it after each result. A checkpoint has a `status` of `running`, `complete`, `incomplete` or `cancelled`. Compare `recorded_cases` with `planned_cases`. Only cases with results appear in the build arrays. A complete comparison can include failing business checks. An incomplete one has an unverified case. A cancelled one keeps previous cases and any interrupted case.
+
+The JSON and HTML files are each replaced atomically, JSON first. A forced shutdown can leave the two files one checkpoint apart or leave a `running` snapshot. Use the JSON as the record of saved cases. There is no automatic resume.
+
+Each case has a `stop_code` for execution interruptions and a `diagnostics` summary. The runner records crash state, counts of console warnings, console errors and uncaught page errors, and up to 16 catalog or cart response labels with status codes. It discards message text, URLs, request and response bodies, headers and driver exception details. Timing and the step number remain available in the event list.
+
+The runner attempts 1200 × 730 viewport images before and after removal. On a control mismatch or observation error, it can also save a failure frame if the local page is still available. All frames share an 8 MiB budget per case. A missing optional frame creates a warning. Screenshots contain the visible synthetic shop. Keep the evidence folder local.
 
 To explore the guardrails, edit a copy of the example so `before_step` points at step 6. Run `python -m bugreplay validate cart-plan.json`. Validation should exit with code 2 before creating artifacts. The test suite also checks that a valid plan with reversed setup order actually changes the recorded browser actions.

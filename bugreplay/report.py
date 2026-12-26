@@ -5,6 +5,7 @@ from dataclasses import asdict
 from html import escape
 from pathlib import Path
 from string import Template
+from typing import Literal
 
 from .browser import Leg
 from .plan import CartPlan
@@ -39,11 +40,16 @@ def _row(build: str, leg: Leg) -> str:
         Verdict.EXECUTION_FAILED: "Execution failed",
         Verdict.CANCELLED: "Cancelled",
     }[decision.verdict]
-    path = f"{build}-{leg.quantity}"
+    path = f"{escape(build)}-{leg.quantity}"
+    labels = {
+        "before.png": "Before removal",
+        "after.png": "After removal",
+        "failure.png": "At interruption",
+    }
     frames = "".join(
         f'<a href="{path}/{frame}"><img src="{path}/{frame}" '
-        f'alt="Cart {frame[:-4]} removal"><span>{frame[:-4].title()} removal</span></a>'
-        for frame in ("before.png", "after.png")
+        f'alt="Cart · {label}"><span>{label}</span></a>'
+        for frame, label in labels.items()
         if frame in leg.frames
     )
     steps = "".join(
@@ -51,6 +57,14 @@ def _row(build: str, leg: Leg) -> str:
         for item in leg.events
     )
     warnings = "".join(f"<p>{escape(warning)}</p>" for warning in leg.warnings)
+    signals = leg.diagnostics
+    responses = " · ".join(f"{escape(r.endpoint)} {r.status}" for r in signals.responses)
+    if signals.responses_truncated:
+        responses += " · …"
+    diagnostics = (
+        f"Console warnings {signals.console_warnings} · Console errors {signals.console_errors} "
+        f"· Page errors {signals.page_errors}"
+    )
     stopped = f"Stopped at step {leg.stopped_at_step}. " if leg.stopped_at_step else ""
     outcome = decision.check.value
     return f"""
@@ -70,6 +84,7 @@ def _row(build: str, leg: Leg) -> str:
         {warnings}
         <div class="frames">{frames}</div>
         <ol>{steps}</ol>
+        <p class="diagnostics"><small>{diagnostics}<br>{responses}</small></p>
       </div>
     </details>"""
 
@@ -97,27 +112,66 @@ def _finding(legs: dict[str, list[Leg]]) -> tuple[str, str]:
     )
 
 
+def _replace(path: Path, content: str) -> None:
+    # A reader can open the last complete file while the next checkpoint is written.
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    try:
+        temporary.write_text(content, encoding="utf-8")
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def write_report(
-    folder: Path, legs: dict[str, list[Leg]], started_at: str, plans: tuple[CartPlan, ...]
+    folder: Path,
+    legs: dict[str, list[Leg]],
+    started_at: str,
+    plans: tuple[CartPlan, ...],
+    *,
+    partial: Literal["running", "cancelled"] | None = None,
 ) -> None:
     expected = [(plan.quantity, plan.digest) for plan in plans]
-    if any([(leg.quantity, leg.plan_digest) for leg in runs] != expected for runs in legs.values()):
-        raise ValueError("Cannot compare evidence from different plan revisions.")
+    for runs in legs.values():
+        required = expected[: len(runs)] if partial else expected
+        if [(leg.quantity, leg.plan_digest) for leg in runs] != required:
+            raise ValueError("Cannot compare evidence from different plan revisions.")
+    recorded = sum(map(len, legs.values()))
+    planned = len(plans) * len(legs)
+    unverified = sum(
+        leg.assessment is not None and leg.assessment.check == Check.UNVERIFIED
+        for runs in legs.values()
+        for leg in runs
+    )
+    status = partial or ("incomplete" if unverified else "complete")
     data = {
         "schema_version": 2,
+        "status": status,
+        "recorded_cases": recorded,
+        "planned_cases": planned,
         "started_at": started_at,
         "rule": plans[0].rule,
         "plans": {plan.digest: plan.model_dump(mode="json") for plan in plans},
         "builds": {key: [asdict(leg) for leg in runs] for key, runs in legs.items()},
     }
-    (folder / "evidence.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
-    headline, message = _finding(legs)
+    if status == "complete":
+        headline, message = _finding(legs)
+    else:
+        headline = f"Comparison {status}"
+        message = f"{recorded} of {planned} cases recorded. {unverified} unverified."
+        if status == "running":
+            message += " This is a checkpoint. Reload to see later results."
     panels = []
-    for index, comparison in enumerate(zip(*legs.values(), strict=True)):
-        quantity = comparison[0].quantity
+    for index, plan in enumerate(plans):
+        quantity = plan.quantity
         label = "Reported case" if index == 0 else "Quantity variation"
         title = "1 mouse" if quantity == 1 else f"{quantity} mice"
-        rows = "".join(_row(build, leg) for build, leg in zip(legs, comparison, strict=True))
+        pending = "Not started" if status == "cancelled" else "Awaiting result"
+        rows = "".join(
+            _row(build, runs[index])
+            if len(runs) > index
+            else f'<div class="pending"><bdi>{escape(_build_label(build))}</bdi>{pending}</div>'
+            for build, runs in legs.items()
+        )
         panels.append(f"""
           <section>
             <h2>{title} <small>{label}</small></h2>
@@ -136,4 +190,5 @@ def write_report(
         panels="".join(panels),
         date=escape(started_at[:10]),
     )
-    (folder / "index.html").write_text(html, encoding="utf-8")
+    _replace(folder / "evidence.json", json.dumps(data, indent=2))
+    _replace(folder / "index.html", html)

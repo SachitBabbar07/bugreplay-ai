@@ -2,6 +2,15 @@
 
 The [roadmap](ROADMAP.md) lists targets. Only verified work belongs here.
 
+## 26 December 2026
+
+- Added per-case checkpoints, Ctrl+C cancellation, time budgets and bounded browser diagnostics. The local report identifies interrupted and unstarted cases separately.
+- Interrupted the second case of a real Chromium panel in a test. The first result was preserved, the second was cancelled, six never started, and the CLI exited with code 130. A separate Windows console interrupt also saved the result. The driver disconnected during cleanup and the report retained a warning. No headless Chromium process remained in the follow-up check.
+- Crashed the Chromium renderer during removal, verified the failed case and closed browser, then passed a fresh reference run. Tested missing, delayed and duplicate controls. A transient wrong subtotal while busy was ignored. An acknowledged update without a completed render stayed unverified.
+- Checked that private test messages and unknown endpoints were excluded from diagnostics. Simulated a failed checkpoint replacement and confirmed the previous JSON remained readable.
+- Repeated the one-versus-three panel across all four synthetic builds. It saved 16 frames without warnings and exposed the partial fix's ₹2,000 excess. All 108 local tests passed with warnings treated as errors. The dependency lock, Ruff lint and formatting checks passed.
+- Cancellation and deadlines are cooperative in this CLI. Worker recovery and process containment remain separate milestones. Next is a standalone regression export verified with identical test bytes on the original and reference builds.
+
 ## 25 December 2026
 
 - Added six typed operations, strict JSON validation, quantity and step limits, ordered observation references and offline plan inspection. Imported files are for validation only.

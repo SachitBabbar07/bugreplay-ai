@@ -1,12 +1,17 @@
 import json
+import signal
+import sys
+from dataclasses import asdict
 from pathlib import Path
+from threading import Event
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from apps.shop.cart import Build
-from apps.shop.server import live_shop
-from bugreplay.__main__ import run_panel
+from apps.shop.server import live_shop, require_live_origin
+from bugreplay import browser
+from bugreplay.__main__ import main, run_panel
 from bugreplay.browser import measure
 from bugreplay.plan import parse_plan, removal_plan
 from bugreplay.verification import Check, Verdict
@@ -19,6 +24,8 @@ def test_cart_panel_and_report(tmp_path: Path):
     assert run_panel(folder)
     data = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
     assert data["schema_version"] == 2
+    assert data["status"] == "complete"
+    assert data["recorded_cases"] == data["planned_cases"] == 8
     assert len(data["plans"]) == 2
     expected = {
         "original": [
@@ -45,6 +52,7 @@ def test_cart_panel_and_report(tmp_path: Path):
             plan = removal_plan(qty)
             assert result["plan_digest"] == plan.digest
             assert result["stopped_at_step"] is None
+            assert result["stop_code"] is None
             assert data["plans"][plan.digest] == plan.model_dump(mode="json")
             assert [step["step"] for step in result["events"]] == list(
                 range(1, len(plan.steps) + 1)
@@ -64,6 +72,7 @@ def test_cart_panel_and_report(tmp_path: Path):
             expect(page.locator("summary")).to_have_count(8)
             page.locator("summary").nth(5).click()
             expect(page.locator("details[open]")).to_contain_text("Different discrepancy")
+            expect(page.locator("details[open]")).to_contain_text("cart 200")
             assert page.locator("details[open] img").evaluate_all(
                 "(images) => images.map(im => im.naturalWidth)"
             ) == [1200, 1200]
@@ -86,8 +95,53 @@ def _patch_shop(tmp_path, monkeypatch, original, replacement):
     monkeypatch.setattr(server, "STATIC", assets)
 
 
+def test_cli_sigint_preserves_checkpoint_and_stops_remaining_cases(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["bugreplay", "compare"])
+    previous_handler = signal.getsignal(signal.SIGINT)
+    original = browser._wait_for_render
+    bindings = []
+    first_case = []
+
+    def interrupt_second_case(traffic, cart, revision, control):
+        if revision == 0:
+            bindings.append(traffic.binding)
+        if len(bindings) == 2 and revision == 1:
+            (folder,) = (tmp_path / "artifacts").iterdir()
+            checkpoint = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
+            assert checkpoint["status"] == "running"
+            assert checkpoint["recorded_cases"] == 1
+            first_case.append(checkpoint["builds"]["original"][0])
+            assert "Awaiting result" in (folder / "index.html").read_text(encoding="utf-8")
+            signal.raise_signal(signal.SIGINT)
+        return original(traffic, cart, revision, control)
+
+    monkeypatch.setattr(browser, "_wait_for_render", interrupt_second_case)
+    with pytest.raises(SystemExit) as interrupted:
+        main()
+    assert interrupted.value.code == 130
+    assert signal.getsignal(signal.SIGINT) is previous_handler
+    assert len(bindings) == 2
+    with pytest.raises(ValueError, match="live synthetic shop"):
+        require_live_origin(bindings[0])
+    (folder,) = (tmp_path / "artifacts").iterdir()
+    data = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
+    assert data["status"] == "cancelled"
+    assert data["recorded_cases"] == 2 and data["planned_cases"] == 8
+    first, second = data["builds"]["original"]
+    assert first == first_case[0] and first["assessment"]["verdict"] == Verdict.REPRODUCED
+    assert second["assessment"]["verdict"] == Verdict.CANCELLED
+    assert second["stopped_at_step"] == 2
+    assert not any(data["builds"][build] for build in ("partial", "reference", "alternative"))
+    html = (folder / "index.html").read_text(encoding="utf-8")
+    assert "Comparison cancelled" in html
+    assert html.count("Not started") == 6
+    assert not list(folder.glob("*.tmp"))
+
+
 @pytest.mark.parametrize("matches", [0, 2])
 def test_require_unique_removal_control(tmp_path, monkeypatch, matches):
+    monkeypatch.setattr(browser, "SETTLE_SECONDS", 1)
     if matches == 0:
         _patch_shop(tmp_path, monkeypatch, 'control("Remove"', 'control("Discard"')
     else:
@@ -105,7 +159,144 @@ def test_require_unique_removal_control(tmp_path, monkeypatch, matches):
     assert leg.assessment.check == Check.UNVERIFIED
     assert f"found {matches}" in leg.assessment.reason
     assert leg.stopped_at_step == 5
+    assert leg.stop_code == "control_mismatch"
+    assert leg.frames == ["before.png", "failure.png"]
+    assert (tmp_path / "leg" / "failure.png").stat().st_size > 0
     assert not any(e.action == "Remove Arc Mouse" for e in leg.events)
+
+
+def test_late_control_must_be_unique_before_single_click(tmp_path, monkeypatch):
+    _patch_shop(
+        tmp_path,
+        monkeypatch,
+        "row.append(top, controls);",
+        """
+        if (sku === "mouse") {
+          const remove = controls.lastChild;
+          remove.remove();
+          setTimeout(() => controls.append(remove), 500);
+        }
+        row.append(top, controls);
+        """,
+    )
+    with sync_playwright() as pw, live_shop(Build.REFERENCE) as binding:
+        leg = measure(pw, binding, removal_plan(1), tmp_path / "leg")
+    assert leg.assessment.check == Check.PASS
+    assert len(leg.diagnostics.responses) == 4
+    assert sum(e.action == "Remove Arc Mouse" for e in leg.events) == 1
+
+
+def test_action_timeout_stops_at_first_step(tmp_path, monkeypatch):
+    monkeypatch.setattr(browser, "ACTION_SECONDS", 0)
+    with sync_playwright() as pw, live_shop(Build.REFERENCE) as binding:
+        leg = measure(pw, binding, removal_plan(1), tmp_path / "leg")
+    assert leg.stop_code == "action_timeout"
+    assert leg.stopped_at_step == 1
+    assert leg.assessment.verdict == Verdict.EXECUTION_FAILED
+    assert not leg.events and not leg.diagnostics.responses
+
+
+def test_delayed_render_ignores_intermediate_stale_amount(tmp_path, monkeypatch):
+    _patch_shop(
+        tmp_path,
+        monkeypatch,
+        "render(snapshot.subtotal);",
+        """
+        if (action === "remove") {
+          render(5100000);
+          console.warn("test-private-warning");
+          console.error("test-private-error");
+          setTimeout(() => { throw Error("test-private-page"); }, 0);
+          await new Promise(resolve => setTimeout(resolve, 300));
+        }
+        render(snapshot.subtotal);
+        """,
+    )
+    with sync_playwright() as pw, live_shop(Build.REFERENCE) as binding:
+        leg = measure(pw, binding, removal_plan(1), tmp_path / "leg")
+    assert leg.assessment.check == Check.PASS
+    assert leg.after.subtotal_paise == 5_000_000
+    assert leg.diagnostics.console_warnings == 1
+    assert leg.diagnostics.console_errors == 1
+    assert leg.diagnostics.page_errors == 1
+    assert [item.endpoint for item in leg.diagnostics.responses] == ["catalog"] + ["cart"] * 3
+    assert all(item.status == 200 for item in leg.diagnostics.responses)
+    serialized = json.dumps(asdict(leg))
+    assert "test-private" not in serialized
+    assert "127.0.0.1" not in serialized
+
+
+def test_acknowledged_but_unsettled_update_is_inconclusive(tmp_path, monkeypatch):
+    _patch_shop(
+        tmp_path,
+        monkeypatch,
+        "render(snapshot.subtotal);",
+        'if (action !== "remove") render(snapshot.subtotal);',
+    )
+    monkeypatch.setattr(browser, "SETTLE_SECONDS", 1)
+    with sync_playwright() as pw, live_shop(Build.REFERENCE) as binding:
+        leg = measure(pw, binding, removal_plan(1), tmp_path / "leg")
+    assert leg.assessment.verdict == Verdict.INCONCLUSIVE
+    assert leg.assessment.check == Check.UNVERIFIED
+    assert leg.stopped_at_step == 5
+    assert leg.diagnostics.responses[-1].status == 200
+    assert len(leg.diagnostics.responses) == 4
+    assert leg.after is None
+    assert leg.frames == ["before.png", "failure.png"]
+
+
+def test_crashed_renderer_is_cleaned_up_and_next_case_works(tmp_path, monkeypatch):
+    original = browser._mutate
+    handles = []
+
+    def crash_on_remove(traffic, cart, step, revision, control):
+        if isinstance(step, browser.RemoveLine) and not handles:
+            page = traffic.page
+            handles.append((page.context, page.context.browser))
+            # Closing the crashed target releases the outstanding CDP call.
+            page.on("crash", lambda target: target.close())
+            page.context.new_cdp_session(page).send("Page.crash")
+        return original(traffic, cart, step, revision, control)
+
+    monkeypatch.setattr(browser, "_mutate", crash_on_remove)
+    with sync_playwright() as pw, live_shop(Build.REFERENCE) as binding:
+        failed = measure(pw, binding, removal_plan(1), tmp_path / "crash")
+        context, process = handles[0]
+        assert not context.pages and not process.is_connected()
+        recovered = measure(pw, binding, removal_plan(1), tmp_path / "new")
+    with pytest.raises(ValueError, match="live synthetic shop"):
+        require_live_origin(binding)
+    assert failed.diagnostics.crashed and failed.stop_code == "page_crashed"
+    assert failed.assessment.verdict == Verdict.EXECUTION_FAILED
+    assert failed.assessment.check == Check.UNVERIFIED
+    assert failed.stopped_at_step == 5
+    assert failed.frames == ["before.png"]
+    assert recovered.assessment.check == Check.PASS
+    assert not recovered.diagnostics.crashed
+
+
+def test_cancel_while_waiting_stops_before_read_and_closes_browser(tmp_path, monkeypatch):
+    cancel = Event()
+    wait = browser._wait_for_render
+    handles = []
+
+    def cancel_on_remove(traffic, cart, revision, control):
+        if revision == 3:
+            handles.append((traffic.page.context, traffic.page.context.browser))
+            cancel.set()
+        return wait(traffic, cart, revision, control)
+
+    monkeypatch.setattr(browser, "_wait_for_render", cancel_on_remove)
+    with sync_playwright() as pw, live_shop(Build.REFERENCE) as binding:
+        leg = measure(pw, binding, removal_plan(1), tmp_path / "leg", cancel=cancel)
+        context, process = handles[0]
+        assert not context.pages and not process.is_connected()
+    assert leg.assessment.verdict == Verdict.CANCELLED
+    assert leg.assessment.check == Check.UNVERIFIED
+    assert leg.stopped_at_step == 5
+    assert len(leg.events) == 4
+    assert leg.frames == ["before.png"]
+    assert leg.after is None
 
 
 def test_ordered_plan_drives_browser_even_when_frames_are_unavailable(tmp_path, monkeypatch):
@@ -141,6 +332,8 @@ def test_unexpected_fetch_stops_the_journey(tmp_path, monkeypatch, unexpected):
     assert leg.assessment.verdict == Verdict.EXECUTION_FAILED
     assert leg.assessment.check == Check.UNVERIFIED
     assert "Blocked" in leg.assessment.reason
+    assert leg.stop_code == "traffic_blocked"
+    assert not leg.frames
     assert leg.before is None and leg.after is None
     assert not leg.events
 
