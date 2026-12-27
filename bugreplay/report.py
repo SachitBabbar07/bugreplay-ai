@@ -7,6 +7,7 @@ from pathlib import Path
 from string import Template
 from typing import Literal
 
+from .artifacts import write_checkpoint
 from .browser import Leg
 from .plan import CartPlan
 from .verification import Check, Verdict
@@ -112,16 +113,6 @@ def _finding(legs: dict[str, list[Leg]]) -> tuple[str, str]:
     )
 
 
-def _replace(path: Path, content: str) -> None:
-    # A reader can open the last complete file while the next checkpoint is written.
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    try:
-        temporary.write_text(content, encoding="utf-8")
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 def write_report(
     folder: Path,
     legs: dict[str, list[Leg]],
@@ -190,5 +181,5 @@ def write_report(
         panels="".join(panels),
         date=escape(started_at[:10]),
     )
-    _replace(folder / "evidence.json", json.dumps(data, indent=2))
-    _replace(folder / "index.html", html)
+    write_checkpoint(folder / "evidence.json", json.dumps(data, indent=2))
+    write_checkpoint(folder / "index.html", html)

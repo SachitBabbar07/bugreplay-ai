@@ -2,6 +2,14 @@
 
 The [roadmap](ROADMAP.md) lists targets. Only verified work belongs here.
 
+## 27 December 2026
+
+- Shipped [standalone pytest export](EXPORT.md) for a reviewed built-in cart plan. Each ZIP includes the browser helpers, local synthetic shop, typed JSON input, file hashes, pinned requirements and setup instructions. Test code and case data are separate.
+- Ran one, two and three units against all four shops. All 12 results matched the authored expectations. The partial repair left ₹50,000, ₹51,000 and ₹52,000 respectively. Both correct implementations always left ₹50,000. All three exports had the same test file SHA-256, and rebuilding each ZIP reproduced its bytes.
+- Extracted the two-unit ZIP outside the project, installed its 22 pinned packages from the local cache into a fresh Python 3.12 environment and confirmed the project was unavailable for import. Using the installed Chromium shell, the same test failed at the subtotal assertion on the original and partial builds and passed on the reference and alternative. All four readings matched the validation record.
+- Confirmed a damaged starting cart, a wrong assertion, a timeout, changed output files and stale approval cannot validate a regression. Added bounded retries for a transient Windows working-directory lock observed during cleanup.
+- All 134 local tests passed with warnings treated as errors, including 19 browser tests. The dependency lock and Ruff checks passed. These are synthetic controls. The current approval confirms only a local built-in export. Next is deterministic report parsing, a policy catalog and a clarification step for incomplete reports.
+
 ## 26 December 2026
 
 - Added per-case checkpoints, Ctrl+C cancellation, time budgets and bounded browser diagnostics. The local report identifies interrupted and unstarted cases separately.

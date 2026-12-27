@@ -38,6 +38,18 @@ uv run --frozen python -m bugreplay compare --variation 3
 
 `validate` checks the file without opening a browser. `compare` constructs its own validated plans for one mouse and the selected variation. The CLI never executes an imported file. The SHA-256 identifier from validation lets you match an unchanged preview to the plan in the run's JSON evidence. See [plan rules and evidence](docs/PLANS.md) for the six operations and failure behavior.
 
+## Take the regression test with you
+
+Preview the two-unit case without launching a browser.
+
+```powershell
+uv run --frozen python -m bugreplay export --quantity 2
+```
+
+Review the printed actions. To approve that exact plan, run the command printed at the end of the preview. The CLI builds a ZIP and replays a fresh copy against each synthetic shop. Try `--quantity 1` to see the partial fix pass the ordinary case.
+
+The printed folder contains `cart-regression.zip`, a readable copy of `test_removal.py` and `validation.json`. The ZIP includes the shop, so you can take it to a clean Python 3.12 environment and follow its README. See [standalone replay](docs/EXPORT.md) for the validation checks and limitations.
+
 ## Why the second case matters
 
 The cart contains a ₹50,000 laptop and a ₹1,000 mouse. There are no discounts, fees, delivery charges or quantity price breaks. Removing the entire mouse line should leave exactly the laptop price.
@@ -78,6 +90,6 @@ Run `uv run --frozen pytest -m "not browser"` for the faster API and verificatio
 
 The project currently supports one policy for removing an entire cart line. Every build receives the same typed plan for a given quantity. Each case gets a new browser process, a fresh context and an active local shop binding. Browser routing is a secondary guard. The lab cannot safely run arbitrary websites and exposes no user-entered target URL.
 
-Natural-language planning, standalone regression export, approvals, durable jobs, the live web application and broader evaluation are planned. The screenshot documents local execution of the authored examples. It does not establish accuracy on unseen reports.
+The CLI can approve a built-in export by plan digest. Natural-language planning, saved user approvals, durable jobs, the live web application and broader evaluation are planned. The screenshot documents local execution of the authored examples. It does not establish accuracy on unseen reports.
 
 [Delivery roadmap](docs/ROADMAP.md) · [Implementation record](docs/PROGRESS.md) · [CI runs](https://github.com/SachitBabbar07/bugreplay-ai/actions)

@@ -14,6 +14,7 @@ from apps.shop.server import live_shop
 
 from .browser import Leg, measure
 from .plan import MAX_PLAN_BYTES, parse_plan, removal_plan
+from .replay import export_case
 from .report import write_report
 from .verification import Check
 
@@ -70,6 +71,9 @@ def main() -> None:
     validate.add_argument("file", type=Path)
     compare = commands.add_parser("compare", help="Launch eight isolated local browser cases.")
     compare.add_argument("--variation", type=int, choices=(2, 3), default=2)
+    export = commands.add_parser("export", help="Preview or approve a standalone cart regression.")
+    export.add_argument("--quantity", type=int, choices=(1, 2, 3), default=2)
+    export.add_argument("--approve", metavar="SHA256", help="Confirm the displayed plan digest.")
     args = parser.parse_args()
     if args.command == "plan":
         print(removal_plan(args.quantity).model_dump_json(indent=2))
@@ -85,6 +89,26 @@ def main() -> None:
         print(f"Valid {plan.rule} ({len(plan.steps)} steps) SHA-256 {plan.digest}")
         return
     folder = Path("artifacts") / uuid4().hex
+    if args.command == "export":
+        plan = removal_plan(args.quantity)
+        if args.approve is None:
+            print(plan.model_dump_json(indent=2))
+            print("Review this plan before running it against the four synthetic builds.")
+            print(
+                f"uv run --frozen python -m bugreplay export "
+                f"--quantity {plan.quantity} --approve {plan.digest}"
+            )
+            return
+        try:
+            validated = export_case(folder, plan, approved_digest=args.approve)
+        except ValueError as exc:
+            parser.error(str(exc))
+        except OSError:
+            raise SystemExit("Could not save the export. Check local storage.") from None
+        if not validated:
+            raise SystemExit("Export unvalidated. Inspect validation.json.")
+        print("Validated on all four local builds. See validation.json beside the archive.")
+        return
     cancel = Event()
     previous = signal.signal(signal.SIGINT, lambda *_: cancel.set())
     try:

@@ -18,7 +18,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers --ignore=bugreplay/templates --ignore=artifacts"
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = ["browser: runs real Chromium against the local shop"]
