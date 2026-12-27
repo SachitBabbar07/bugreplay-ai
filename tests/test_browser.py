@@ -10,7 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from apps.shop.cart import Build
 from apps.shop.server import live_shop, require_live_origin
-from bugreplay import browser
+from bugreplay import cart_ui
 from bugreplay.__main__ import main, run_panel
 from bugreplay.browser import measure
 from bugreplay.plan import parse_plan, removal_plan
@@ -99,7 +99,7 @@ def test_cli_sigint_preserves_checkpoint_and_stops_remaining_cases(tmp_path, mon
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", ["bugreplay", "compare"])
     previous_handler = signal.getsignal(signal.SIGINT)
-    original = browser._wait_for_render
+    original = cart_ui._wait_for_render
     bindings = []
     first_case = []
 
@@ -116,7 +116,7 @@ def test_cli_sigint_preserves_checkpoint_and_stops_remaining_cases(tmp_path, mon
             signal.raise_signal(signal.SIGINT)
         return original(traffic, cart, revision, control)
 
-    monkeypatch.setattr(browser, "_wait_for_render", interrupt_second_case)
+    monkeypatch.setattr(cart_ui, "_wait_for_render", interrupt_second_case)
     with pytest.raises(SystemExit) as interrupted:
         main()
     assert interrupted.value.code == 130
@@ -141,7 +141,7 @@ def test_cli_sigint_preserves_checkpoint_and_stops_remaining_cases(tmp_path, mon
 
 @pytest.mark.parametrize("matches", [0, 2])
 def test_require_unique_removal_control(tmp_path, monkeypatch, matches):
-    monkeypatch.setattr(browser, "SETTLE_SECONDS", 1)
+    monkeypatch.setattr(cart_ui, "SETTLE_SECONDS", 1)
     if matches == 0:
         _patch_shop(tmp_path, monkeypatch, 'control("Remove"', 'control("Discard"')
     else:
@@ -187,7 +187,7 @@ def test_late_control_must_be_unique_before_single_click(tmp_path, monkeypatch):
 
 
 def test_action_timeout_stops_at_first_step(tmp_path, monkeypatch):
-    monkeypatch.setattr(browser, "ACTION_SECONDS", 0)
+    monkeypatch.setattr(cart_ui, "ACTION_SECONDS", 0)
     with sync_playwright() as pw, live_shop(Build.REFERENCE) as binding:
         leg = measure(pw, binding, removal_plan(1), tmp_path / "leg")
     assert leg.stop_code == "action_timeout"
@@ -233,7 +233,7 @@ def test_acknowledged_but_unsettled_update_is_inconclusive(tmp_path, monkeypatch
         "render(snapshot.subtotal);",
         'if (action !== "remove") render(snapshot.subtotal);',
     )
-    monkeypatch.setattr(browser, "SETTLE_SECONDS", 1)
+    monkeypatch.setattr(cart_ui, "SETTLE_SECONDS", 1)
     with sync_playwright() as pw, live_shop(Build.REFERENCE) as binding:
         leg = measure(pw, binding, removal_plan(1), tmp_path / "leg")
     assert leg.assessment.verdict == Verdict.INCONCLUSIVE
@@ -246,11 +246,11 @@ def test_acknowledged_but_unsettled_update_is_inconclusive(tmp_path, monkeypatch
 
 
 def test_crashed_renderer_is_cleaned_up_and_next_case_works(tmp_path, monkeypatch):
-    original = browser._mutate
+    original = cart_ui.mutate
     handles = []
 
     def crash_on_remove(traffic, cart, step, revision, control):
-        if isinstance(step, browser.RemoveLine) and not handles:
+        if isinstance(step, cart_ui.RemoveLine) and not handles:
             page = traffic.page
             handles.append((page.context, page.context.browser))
             # Closing the crashed target releases the outstanding CDP call.
@@ -258,7 +258,7 @@ def test_crashed_renderer_is_cleaned_up_and_next_case_works(tmp_path, monkeypatc
             page.context.new_cdp_session(page).send("Page.crash")
         return original(traffic, cart, step, revision, control)
 
-    monkeypatch.setattr(browser, "_mutate", crash_on_remove)
+    monkeypatch.setattr(cart_ui, "mutate", crash_on_remove)
     with sync_playwright() as pw, live_shop(Build.REFERENCE) as binding:
         failed = measure(pw, binding, removal_plan(1), tmp_path / "crash")
         context, process = handles[0]
@@ -277,7 +277,7 @@ def test_crashed_renderer_is_cleaned_up_and_next_case_works(tmp_path, monkeypatc
 
 def test_cancel_while_waiting_stops_before_read_and_closes_browser(tmp_path, monkeypatch):
     cancel = Event()
-    wait = browser._wait_for_render
+    wait = cart_ui._wait_for_render
     handles = []
 
     def cancel_on_remove(traffic, cart, revision, control):
@@ -286,7 +286,7 @@ def test_cancel_while_waiting_stops_before_read_and_closes_browser(tmp_path, mon
             cancel.set()
         return wait(traffic, cart, revision, control)
 
-    monkeypatch.setattr(browser, "_wait_for_render", cancel_on_remove)
+    monkeypatch.setattr(cart_ui, "_wait_for_render", cancel_on_remove)
     with sync_playwright() as pw, live_shop(Build.REFERENCE) as binding:
         leg = measure(pw, binding, removal_plan(1), tmp_path / "leg", cancel=cancel)
         context, process = handles[0]

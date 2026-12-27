@@ -88,7 +88,7 @@ def test_cancel_before_start_never_launches(tmp_path):
 
 def test_expired_case_budget_stops_before_setup(tmp_path, monkeypatch):
     pw = Mock()
-    monkeypatch.setattr("bugreplay.browser.CASE_SECONDS", 0)
+    monkeypatch.setattr("bugreplay.cart_ui.CASE_SECONDS", 0)
     with live_shop(Build.ORIGINAL) as binding:
         leg = measure(pw, binding, removal_plan(1), tmp_path / "leg")
     assert leg.stop_code == "case_timeout"
