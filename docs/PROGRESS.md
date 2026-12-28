@@ -2,6 +2,13 @@
 
 The [roadmap](ROADMAP.md) lists targets. Only verified work belongs here.
 
+## 28 December 2026
+
+- Added [deterministic report intake](INTAKE.md) and a catalog for the cart removal policy. The CLI identifies the source of each fact, asks one question at a time and exposes a machine-readable review. Unsupported cases cannot start a report-driven export.
+- Verified that a missing surface and a missing action each elicit a targeted question. Tested ambiguous removals, conflicting outcomes, negation, invalid quantities, unsolicited answers and stale approvals.
+- Ran a synthetic report about removing two mice, supplied the missing cart surface and reviewed the eight steps. After a parser change altered a source span, the earlier approval was rejected with exit code 2 and no new artifact directory. The newly approved run matched the built-in ZIP byte for byte. The original and partial shops displayed ₹52,000 and ₹51,000 respectively. Both correct shops displayed ₹50,000.
+- All 187 local tests passed with warnings treated as errors, including 53 intake tests and 19 browser tests. The lock, lint and format checks passed. These are authored development examples. The parser is English-only and rule-based. Next is a structured planning provider with offline operation and budget checks.
+
 ## 27 December 2026
 
 - Shipped [standalone pytest export](EXPORT.md) for a reviewed built-in cart plan. Each ZIP includes the browser helpers, local synthetic shop, typed JSON input, file hashes, pinned requirements and setup instructions. Test code and case data are separate.

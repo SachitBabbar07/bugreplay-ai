@@ -6,7 +6,7 @@ A reviewer can run the regression outside this repository with Python 3.12, the 
 
 From a [configured checkout](../README.md#run-the-experiment), run `uv run --frozen python -m bugreplay export --quantity 2`. The preview prints the exact plan and an approval command. Check the quantity, button sequence and the two reading references. Run that command if the preview is correct. Use 1, 2 or 3 as the quantity.
 
-Approval here confirms a built-in plan for a local four-build experiment. A different quantity or setup order changes the SHA-256. The CLI refuses mismatched approval before creating the directory or launching a browser. It does not execute imported plans, source files or downloaded ZIPs. The digest is a content identifier. It provides no user authentication or record of consent.
+Approval here confirms a built-in plan for a local four-build experiment. A different quantity or setup order changes the SHA-256. The separate [report intake](INTAKE.md) command also binds approval to the report, interpretation and selected policy. The CLI refuses mismatched approval before creating the directory or launching a browser. It does not execute imported plans, source files or downloaded ZIPs. The digest is a content identifier. It provides no user authentication or record of consent.
 
 Each approved export gets its own ignored directory under `artifacts/`.
 

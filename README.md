@@ -26,6 +26,20 @@ The report path appears at startup. Reload the page to see results after each ca
 
 The command launches eight browser cases and exits successfully when the checks could be evaluated. Some **business checks should fail** in this controlled experiment. An unverified measurement causes a nonzero exit. Use the automated test suite to enforce the expected outcomes across all builds.
 
+## Start with a bug report
+
+Use the offline English parser with a redacted description. In this example the report omits the screen where the issue occurred.
+
+```powershell
+$report = 'The subtotal stayed the same after I removed two mice.'
+$report | uv run --frozen python -m bugreplay intake
+$report | uv run --frozen python -m bugreplay intake --answer surface=cart
+```
+
+The first command asks where the issue occurred. The second shows the rule, assumptions, quantity and exact actions. Neither starts Chromium. After reviewing, repeat the second command with the printed `--approve` option to export the regression and run it across four local builds. Any change to the report or answers requires a fresh review.
+
+Use `uv run --frozen python -m bugreplay policies` to inspect the catalog. See [report intake](docs/INTAKE.md) for machine-readable responses, clarification choices and limits.
+
 ## Inspect the plan
 
 Preview a plan, check a JSON file offline, or try a different quantity in the controlled experiment.
@@ -90,6 +104,6 @@ Run `uv run --frozen pytest -m "not browser"` for the faster API and verificatio
 
 The project currently supports one policy for removing an entire cart line. Every build receives the same typed plan for a given quantity. Each case gets a new browser process, a fresh context and an active local shop binding. Browser routing is a secondary guard. The lab cannot safely run arbitrary websites and exposes no user-entered target URL.
 
-The CLI can approve a built-in export by plan digest. Natural-language planning, saved user approvals, durable jobs, the live web application and broader evaluation are planned. The screenshot documents local execution of the authored examples. It does not establish accuracy on unseen reports.
+English intake uses deterministic rules and requires an explicit local approval for report-driven execution. Model-assisted planning, persistent approvals, durable jobs, the live web application and broader evaluation are planned. The screenshot documents local execution of authored examples. It does not establish accuracy on unseen reports.
 
 [Delivery roadmap](docs/ROADMAP.md) · [Implementation record](docs/PROGRESS.md) · [CI runs](https://github.com/SachitBabbar07/bugreplay-ai/actions)
