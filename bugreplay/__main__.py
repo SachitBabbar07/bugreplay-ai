@@ -1,7 +1,9 @@
 """Preview and validate cart plans, or run a built-in comparison in the local lab."""
 
 import argparse
+import json
 import signal
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
@@ -13,7 +15,10 @@ from apps.shop.cart import Build
 from apps.shop.server import live_shop
 
 from .browser import Leg, measure
-from .plan import MAX_PLAN_BYTES, parse_plan, removal_plan
+from .plan import MAX_PLAN_BYTES, CartPlan, parse_plan, removal_plan
+from .planning.catalog import POLICIES, Clarification
+from .planning.intent import Decision, Unsupported
+from .planning.parser import MAX_REPORT_BYTES, approved_plan, interpret
 from .replay import export_case
 from .report import write_report
 from .verification import Check
@@ -62,9 +67,55 @@ def run_panel(folder: Path, variation: int = 2, *, cancel: Event | None = None) 
     return complete
 
 
+def _preview(decision: Decision) -> None:
+    if isinstance(decision, Clarification):
+        print(decision.question)
+        print("Append one answer and repeat the same report.")
+        for choice in decision.choices:
+            print(f"  --answer {decision.field}={choice}")
+    elif isinstance(decision, Unsupported):
+        print(f"Unsupported. {decision.reason}")
+    else:
+        proposal = decision.proposal
+        print(f"Deterministic review | {proposal.policy.rule}")
+        print(proposal.policy.trigger)
+        print(proposal.policy.expected)
+        print("Review the interpretation and assumptions")
+        for fact in proposal.facts:
+            print(f"  {fact.field} = {fact.value} ({fact.source})")
+        for assumption in proposal.policy.assumptions:
+            print(f"  - {assumption}")
+        print(proposal.plan.model_dump_json(indent=2))
+        print("Approval exports the regression and runs it on " + ", ".join(proposal.builds) + ".")
+        print("Repeat the same report and answers with this option to approve.")
+        print(f"  --approve {decision.approval_sha256}")
+
+
+def _export(folder: Path, plan: CartPlan, digest: str) -> None:
+    try:
+        validated = export_case(folder, plan, approved_digest=digest)
+    except OSError:
+        raise SystemExit("Could not save the export. Check local storage.") from None
+    if not validated:
+        raise SystemExit("Export unvalidated. Inspect validation.json.")
+    print("Validated on all four local builds. See validation.json beside the archive.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compare local synthetic shopping carts.")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("policies", help="List the supported local shop rules.")
+    intake = commands.add_parser("intake", help="Read a redacted English report from stdin.")
+    intake.add_argument(
+        "--answer",
+        action="append",
+        default=[],
+        metavar="FIELD=CHOICE",
+        help="Resolve one question. Repeat earlier answers in order.",
+    )
+    mode = intake.add_mutually_exclusive_group()
+    mode.add_argument("--json", action="store_true", help="Print the offline review as JSON.")
+    mode.add_argument("--approve", metavar="SHA256", help="Approve this review and export it.")
     preview = commands.add_parser("plan", help="Print a built-in cart plan as JSON.")
     preview.add_argument("--quantity", type=int, choices=(1, 2, 3), default=1)
     validate = commands.add_parser("validate", help="Check a JSON plan without running it.")
@@ -75,6 +126,9 @@ def main() -> None:
     export.add_argument("--quantity", type=int, choices=(1, 2, 3), default=2)
     export.add_argument("--approve", metavar="SHA256", help="Confirm the displayed plan digest.")
     args = parser.parse_args()
+    if args.command == "policies":
+        print(json.dumps([policy.model_dump(mode="json") for policy in POLICIES], indent=2))
+        return
     if args.command == "plan":
         print(removal_plan(args.quantity).model_dump_json(indent=2))
         return
@@ -89,6 +143,26 @@ def main() -> None:
         print(f"Valid {plan.rule} ({len(plan.steps)} steps) SHA-256 {plan.digest}")
         return
     folder = Path("artifacts") / uuid4().hex
+    if args.command == "intake":
+        try:
+            if sys.stdin.isatty():
+                print("Enter one redacted report and press Enter.", file=sys.stderr)
+                payload = sys.stdin.buffer.readline(MAX_REPORT_BYTES + 1)
+            else:
+                payload = sys.stdin.buffer.read(MAX_REPORT_BYTES + 1)
+            answers = tuple(args.answer)
+            if args.approve is None:
+                decision = interpret(payload, answers)
+                if args.json:
+                    print(decision.model_dump_json(indent=2))
+                else:
+                    _preview(decision)
+            else:
+                plan = approved_plan(payload, answers, args.approve)
+                _export(folder, plan, plan.digest)
+        except ValueError as exc:
+            parser.error(str(exc))
+        return
     if args.command == "export":
         plan = removal_plan(args.quantity)
         if args.approve is None:
@@ -100,14 +174,9 @@ def main() -> None:
             )
             return
         try:
-            validated = export_case(folder, plan, approved_digest=args.approve)
+            _export(folder, plan, args.approve)
         except ValueError as exc:
             parser.error(str(exc))
-        except OSError:
-            raise SystemExit("Could not save the export. Check local storage.") from None
-        if not validated:
-            raise SystemExit("Export unvalidated. Inspect validation.json.")
-        print("Validated on all four local builds. See validation.json beside the archive.")
         return
     cancel = Event()
     previous = signal.signal(signal.SIGINT, lambda *_: cancel.set())
