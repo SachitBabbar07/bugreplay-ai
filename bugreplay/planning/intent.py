@@ -12,7 +12,7 @@ from .catalog import Clarification, FieldName, Policy
 class Fact(Contract):
     field: FieldName
     value: str
-    source: Literal["report", "answer", "default"]
+    source: Literal["report", "answer", "default", "model"]
     span: tuple[int, int] | None = None
 
 
@@ -22,7 +22,7 @@ class Unsupported(Contract):
 
 
 class Proposal(Contract):
-    mode: Literal["deterministic"] = "deterministic"
+    mode: Literal["deterministic", "local_model"] = "deterministic"
     operation: Literal["export_and_validate"] = "export_and_validate"
     builds: tuple[str, ...] = tuple(build.value for build in Build)
     policy: Policy
@@ -40,12 +40,27 @@ class Review(Contract):
 Decision = Review | Clarification | Unsupported
 
 
-def review(report: str, policy: Policy, facts: tuple[Fact, ...], plan: CartPlan) -> Review:
+def review(
+    report: str,
+    policy: Policy,
+    facts: tuple[Fact, ...],
+    plan: CartPlan,
+    *,
+    binding: str | None = None,
+) -> Review:
     if plan.rule != policy.rule:
         raise ValueError("The plan and policy do not agree.")
-    proposal = Proposal(policy=policy, facts=facts, plan=plan, plan_sha256=plan.digest)
+    proposal = Proposal(
+        mode="local_model" if binding else "deterministic",
+        policy=policy,
+        facts=facts,
+        plan=plan,
+        plan_sha256=plan.digest,
+    )
     # Bind the confirmation to this wording, resolved facts, policy, scope and typed steps.
     digest = sha256(b"bugreplay-intake-v1\0")
     digest.update(sha256(report.encode()).digest())
     digest.update(proposal.model_dump_json().encode())
+    if binding:
+        digest.update(binding.encode())
     return Review(proposal=proposal, approval_sha256=digest.hexdigest())

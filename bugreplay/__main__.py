@@ -18,7 +18,16 @@ from .browser import Leg, measure
 from .plan import MAX_PLAN_BYTES, CartPlan, parse_plan, removal_plan
 from .planning.catalog import POLICIES, Clarification
 from .planning.intent import Decision, Unsupported
+from .planning.local import LocalModel
+from .planning.model import (
+    Blocked,
+    ModelReview,
+    approve_model_review,
+    plan_with_model,
+    resume_review,
+)
 from .planning.parser import MAX_REPORT_BYTES, approved_plan, interpret
+from .planning.provider import Ledger
 from .replay import export_case
 from .report import write_report
 from .verification import Check
@@ -77,7 +86,8 @@ def _preview(decision: Decision) -> None:
         print(f"Unsupported. {decision.reason}")
     else:
         proposal = decision.proposal
-        print(f"Deterministic review | {proposal.policy.rule}")
+        mode = "Local model" if proposal.mode == "local_model" else "Deterministic"
+        print(f"{mode} review | {proposal.policy.rule}")
         print(proposal.policy.trigger)
         print(proposal.policy.expected)
         print("Review the interpretation and assumptions")
@@ -89,6 +99,31 @@ def _preview(decision: Decision) -> None:
         print("Approval exports the regression and runs it on " + ", ".join(proposal.builds) + ".")
         print("Repeat the same report and answers with this option to approve.")
         print(f"  --approve {decision.approval_sha256}")
+
+
+def _model_preview(result: ModelReview, as_json: bool) -> None:
+    if as_json:
+        print(result.model_dump_json(indent=2))
+    else:
+        print(f"Local model | {result.model} | {result.prompt_version}")
+        if result.call:
+            call = result.call
+            tokens = "unknown usage"
+            if call.usage:
+                tokens = (
+                    f"{call.usage.input_tokens} input and {call.usage.output_tokens} output tokens"
+                )
+            print(f"{call.status.value} · {call.elapsed_ms} ms · {tokens}")
+        if isinstance(result.decision, Blocked):
+            print(f"Planning stopped ({result.decision.code.value}).")
+            print("For the deterministic parser, repeat intake without the model options.")
+        else:
+            if result.resume:
+                print("Use this option in place of --local-model on subsequent commands.")
+                print(f"  --resume {result.resume}")
+            _preview(result.decision)
+    if isinstance(result.decision, Blocked):
+        raise SystemExit(3)
 
 
 def _export(folder: Path, plan: CartPlan, digest: str) -> None:
@@ -106,6 +141,11 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("policies", help="List the supported local shop rules.")
     intake = commands.add_parser("intake", help="Read a redacted English report from stdin.")
+    source = intake.add_mutually_exclusive_group()
+    source.add_argument(
+        "--local-model", action="store_true", help="Request one local CPU inference."
+    )
+    source.add_argument("--resume", metavar="TOKEN", help="Reuse a model interpretation offline.")
     intake.add_argument(
         "--answer",
         action="append",
@@ -151,7 +191,19 @@ def main() -> None:
             else:
                 payload = sys.stdin.buffer.read(MAX_REPORT_BYTES + 1)
             answers = tuple(args.answer)
-            if args.approve is None:
+            if args.local_model:
+                if args.approve is not None or answers:
+                    parser.error(
+                        "Use --resume with answers or approval to avoid another model call."
+                    )
+                _model_preview(plan_with_model(payload, LocalModel(), Ledger()), args.json)
+            elif args.resume is not None:
+                if args.approve is None:
+                    _model_preview(resume_review(payload, args.resume, answers), args.json)
+                else:
+                    plan = approve_model_review(payload, args.resume, answers, args.approve)
+                    _export(folder, plan, plan.digest)
+            elif args.approve is None:
                 decision = interpret(payload, answers)
                 if args.json:
                     print(decision.model_dump_json(indent=2))

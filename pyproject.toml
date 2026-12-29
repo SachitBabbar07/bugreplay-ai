@@ -10,6 +10,11 @@ dependencies = [
     "uvicorn==0.58.0",
 ]
 
+[project.optional-dependencies]
+local-model = [
+    "llama-cpp-python @ https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.19/llama_cpp_python-0.3.19-cp312-cp312-win_amd64.whl#sha256=1843b30d90e35296dbd9bd0b2b753b42f0fafa6aec6d2b1c0fff352f801bc89b ; sys_platform == 'win32' and platform_machine == 'AMD64'",
+]
+
 [dependency-groups]
 dev = [
     "httpx2>=2,<3",

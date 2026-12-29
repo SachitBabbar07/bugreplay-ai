@@ -1,5 +1,7 @@
 """Resolve bounded input and one closed-choice answer at a time, entirely offline."""
 
+from collections.abc import Callable
+
 from ..plan import CartPlan, removal_plan
 from . import rules
 from .catalog import CART_REMOVAL, Clarification
@@ -30,6 +32,17 @@ def _resolve(question: Clarification, token: str) -> Fact:
 
 def interpret(payload: bytes, answers: tuple[str, ...] = ()) -> Decision:
     report = decode_report(payload)
+    return resolve(report, answers, rules.DETECTORS)
+
+
+def resolve(
+    report: str,
+    answers: tuple[str, ...],
+    detectors: tuple[Callable[[str], rules.Evidence], ...],
+    *,
+    binding: str | None = None,
+) -> Decision:
+    """Both modes resolve the same slots, catalog, questions and typed plan."""
     if len(answers) > MAX_ANSWERS or any(type(a) is not str or len(a) > 40 for a in answers):
         raise ValueError("Invalid clarification answers.")
     # The one-for-one apostrophe substitution preserves character offsets.
@@ -40,7 +53,7 @@ def interpret(payload: bytes, answers: tuple[str, ...] = ()) -> Decision:
 
     facts = []
     cursor = 0
-    for detect in rules.DETECTORS:
+    for detect in detectors:
         result = detect(text)
         if isinstance(result, Clarification):
             if cursor == len(answers):
@@ -57,7 +70,7 @@ def interpret(payload: bytes, answers: tuple[str, ...] = ()) -> Decision:
 
     slots = {fact.field: fact.value for fact in facts}
     plan = removal_plan(int(slots["quantity"]))
-    return review(report, CART_REMOVAL, tuple(facts), plan)
+    return review(report, CART_REMOVAL, tuple(facts), plan, binding=binding)
 
 
 def approved_plan(payload: bytes, answers: tuple[str, ...], approval: str) -> CartPlan:
