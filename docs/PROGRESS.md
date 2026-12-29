@@ -2,6 +2,14 @@
 
 The [roadmap](ROADMAP.md) lists targets. Only verified work belongs here.
 
+## 29 December 2026
+
+- Added an [optional local model](MODEL.md) on Windows x64. Qwen2.5-0.5B-Instruct proposes two labels. The application checks source spans, resolves missing details and constructs the approved cart plan. Clarification and approval reuse the interpretation without another inference.
+- Ran seven authored development examples on CPU after refining the evidence checks. Three reached review, three asked for clarification and one stopped because the proposed general sum check conflicted with a report of a frozen subtotal. The seven calls used 1,319 input and 76 output tokens in total. No external inference service was used. These examples informed development and are excluded from accuracy claims.
+- Approved the one-unit colloquial example and ran its exported test. The original showed ₹51,000 and failed at the intended assertion. The partial, reference and alternative builds each showed ₹50,000 and passed.
+- Added a per-session ledger and tests for malformed output, invented fields, conflicting facts, provider failures, usage limits, budget reservations and stale review tokens. Missing usage retains the reservation. The ledger is local to the process.
+- All 238 local tests passed with warnings treated as errors. Lock, lint and format checks passed. A separate offline installation without the model or runtime passed all 219 non-browser tests. Next is revision-bound approval and evidence-linked explanations.
+
 ## 28 December 2026
 
 - Added [deterministic report intake](INTAKE.md) and a catalog for the cart removal policy. The CLI identifies the source of each fact, asks one question at a time and exposes a machine-readable review. Unsupported cases cannot start a report-driven export.

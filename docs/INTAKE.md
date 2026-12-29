@@ -1,6 +1,6 @@
 # From a report to a reviewed regression
 
-The deterministic planner reads a redacted English report and proposes one local cart test. Planning works offline. It starts no browser, creates no artifacts and calls no model. Only the explicit approval command starts the [export and validation workflow](EXPORT.md).
+The default deterministic planner reads a redacted English report and proposes one local cart test. Planning works offline. It starts no browser, creates no artifacts and calls no model. The [optional local model](MODEL.md) can propose two fields using the same cart policy. Only the explicit approval command starts the [export and validation workflow](EXPORT.md).
 
 ## Try one missing detail
 
@@ -30,7 +30,7 @@ The current [catalog](../bugreplay/planning/catalog.py) supports one versioned p
 
 The planner distinguishes an unchanged amount from a general request to check the sum. A report describing a correct decrease can still request a check. An ambiguous attempt such as clicking Remove requires clarification about whether the line disappeared. The browser must independently confirm removal and the retained row before the numeric check. A line that remained visible requires a different policy.
 
-Each fact records its source as `report`, `answer` or `default`. A fact extracted from a report includes a zero-based character span with an exclusive end. Spans refer to decoded text after removing a UTF-8 byte order mark and trailing line endings. The JSON contains normalized choices and offsets, without the original wording or a predicted verdict.
+Each fact records its source as `report`, `answer`, `default` or `model`. A fact extracted from a report includes a zero-based character span with an exclusive end. Spans refer to decoded text after removing a UTF-8 byte order mark and trailing line endings. The JSON contains normalized choices and offsets, without the original wording or a predicted verdict.
 
 ## Approval and limits
 
