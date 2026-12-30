@@ -17,6 +17,7 @@ from apps.shop.cart import Build
 from .artifacts import write_checkpoint
 from .export import TEST_ID, compile_bundle
 from .plan import CartPlan
+from .planning.intent import Review
 
 ARCHIVE_NAME = "cart-regression.zip"
 RESULT_LIMIT = 1024
@@ -144,7 +145,15 @@ def _validated(results: dict[Build, Result], quantity: int) -> bool:
     ) == 1
 
 
-def export_case(folder: Path, plan: CartPlan, *, approved_digest: str) -> bool:
+def export_case(
+    folder: Path, plan: CartPlan, *, approved_digest: str, review: Review | None = None
+) -> bool:
+    if review and (
+        review.proposal.plan != plan
+        or review.proposal.plan_sha256 != approved_digest
+        or review.proposal.builds != tuple(build.value for build in Build)
+    ):
+        raise ValueError("The review does not match this plan or build set.")
     bundle = compile_bundle(plan, approved_digest=approved_digest)
     folder.mkdir(parents=True, exist_ok=False)
     destination = folder / ARCHIVE_NAME
@@ -168,6 +177,14 @@ def export_case(folder: Path, plan: CartPlan, *, approved_digest: str) -> bool:
             "test_id": TEST_ID,
             "builds": {},
         }
+        if review:
+            record["approval"] = {
+                "draft_id": review.draft_id,
+                "revision": review.revision,
+                "mode": review.proposal.mode,
+                "approval_sha256": review.approval_sha256,
+                "builds": review.proposal.builds,
+            }
         path = folder / "validation.json"
         write_checkpoint(path, json.dumps(record, indent=2))
         for build in Build:

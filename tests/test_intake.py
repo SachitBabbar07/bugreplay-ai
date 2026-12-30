@@ -190,6 +190,69 @@ def _cli(monkeypatch, payload, *args):
     cli.main()
 
 
+def test_named_draft_rejects_old_approval_after_edit_and_revert(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    export = Mock(return_value=True)
+    monkeypatch.setattr(cli, "export_case", export)
+    args = ("--draft", "cart-7")
+
+    def preview(*options):
+        _cli(monkeypatch, REPORT, *args, "--json", *options)
+        return json.loads(capsys.readouterr().out)
+
+    initial = preview()
+    assert initial["revision"] == 1
+    changed = preview("--first-add", "mouse")
+    assert changed["revision"] == 2 and changed == preview()
+    assert changed["proposal"]["plan"]["steps"][1]["sku"] == "mouse"
+    assert changed["proposal"]["plan_sha256"] != initial["proposal"]["plan_sha256"]
+    with pytest.raises(SystemExit):
+        _cli(monkeypatch, REPORT, *args, "--approve", initial["approval_sha256"])
+    reverted = preview("--first-add", "laptop")
+    assert reverted["revision"] == 3
+    assert initial["proposal"] == reverted["proposal"]
+    assert initial["approval_sha256"] != reverted["approval_sha256"]
+    for old in (initial, changed):
+        with pytest.raises(SystemExit):
+            _cli(monkeypatch, REPORT, *args, "--approve", old["approval_sha256"])
+    export.assert_not_called()
+    _cli(monkeypatch, REPORT, *args, "--approve", reverted["approval_sha256"])
+    export.assert_called_once()
+    assert export.call_args.kwargs["review"].revision == 3
+    assert REPORT not in (tmp_path / "artifacts/reviews.sqlite3").read_bytes()
+
+
+def test_draft_scope_and_unresolved_revision_block_approval(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    export = Mock()
+    monkeypatch.setattr(cli, "export_case", export)
+    for name in ("one", "two"):
+        _cli(monkeypatch, REPORT, "--draft", name, "--json")
+        digest = json.loads(capsys.readouterr().out)["approval_sha256"]
+    with pytest.raises(SystemExit):
+        _cli(monkeypatch, REPORT, "--draft", "one", "--approve", digest)
+    _cli(monkeypatch, b"The cart subtotal is stuck.", "--draft", "two")
+    with pytest.raises(SystemExit):
+        _cli(monkeypatch, REPORT, "--draft", "two", "--approve", digest)
+    export.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--first-add", "mouse"),
+        ("--draft", "../unsafe"),
+        ("--draft", "new", "--approve", "unknown"),
+        ("--draft", "new", "--first-add", "mouse", "--approve", "unknown"),
+    ],
+)
+def test_invalid_draft_commands_leave_no_files(tmp_path, monkeypatch, args):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as error:
+        _cli(monkeypatch, REPORT, *args)
+    assert error.value.code == 2 and not list(tmp_path.iterdir())
+
+
 def test_cli_review_then_approval_only_dispatches_after_matching_digest(
     monkeypatch, capsys, tmp_path
 ):

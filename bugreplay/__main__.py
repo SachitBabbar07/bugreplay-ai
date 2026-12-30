@@ -17,16 +17,16 @@ from apps.shop.server import live_shop
 from .browser import Leg, measure
 from .plan import MAX_PLAN_BYTES, CartPlan, parse_plan, removal_plan
 from .planning.catalog import POLICIES, Clarification
-from .planning.intent import Decision, Unsupported
+from .planning.drafts import current_review
+from .planning.intent import Decision, Review, Unsupported
 from .planning.local import LocalModel
 from .planning.model import (
     Blocked,
     ModelReview,
-    approve_model_review,
     plan_with_model,
     resume_review,
 )
-from .planning.parser import MAX_REPORT_BYTES, approved_plan, interpret
+from .planning.parser import MAX_REPORT_BYTES, interpret
 from .planning.provider import Ledger
 from .replay import export_case
 from .report import write_report
@@ -87,7 +87,7 @@ def _preview(decision: Decision) -> None:
     else:
         proposal = decision.proposal
         mode = "Local model" if proposal.mode == "local_model" else "Deterministic"
-        print(f"{mode} review | {proposal.policy.rule}")
+        print(f"{mode} review | Revision {decision.revision} | {proposal.policy.rule}")
         print(proposal.policy.trigger)
         print(proposal.policy.expected)
         print("Review the interpretation and assumptions")
@@ -97,7 +97,7 @@ def _preview(decision: Decision) -> None:
             print(f"  - {assumption}")
         print(proposal.plan.model_dump_json(indent=2))
         print("Approval exports the regression and runs it on " + ", ".join(proposal.builds) + ".")
-        print("Repeat the same report and answers with this option to approve.")
+        print("Repeat the same report, draft and answers without setup edits to approve.")
         print(f"  --approve {decision.approval_sha256}")
 
 
@@ -126,9 +126,9 @@ def _model_preview(result: ModelReview, as_json: bool) -> None:
         raise SystemExit(3)
 
 
-def _export(folder: Path, plan: CartPlan, digest: str) -> None:
+def _export(folder: Path, plan: CartPlan, digest: str, review: Review | None = None) -> None:
     try:
-        validated = export_case(folder, plan, approved_digest=digest)
+        validated = export_case(folder, plan, approved_digest=digest, review=review)
     except OSError:
         raise SystemExit("Could not save the export. Check local storage.") from None
     if not validated:
@@ -146,6 +146,10 @@ def main() -> None:
         "--local-model", action="store_true", help="Request one local CPU inference."
     )
     source.add_argument("--resume", metavar="TOKEN", help="Reuse a model interpretation offline.")
+    intake.add_argument("--draft", metavar="NAME", help="Track local review revisions.")
+    intake.add_argument(
+        "--first-add", choices=("laptop", "mouse"), help="Edit a draft's setup order."
+    )
     intake.add_argument(
         "--answer",
         action="append",
@@ -191,27 +195,35 @@ def main() -> None:
             else:
                 payload = sys.stdin.buffer.read(MAX_REPORT_BYTES + 1)
             answers = tuple(args.answer)
+            model = None
             if args.local_model:
                 if args.approve is not None or answers:
                     parser.error(
                         "Use --resume with answers or approval to avoid another model call."
                     )
-                _model_preview(plan_with_model(payload, LocalModel(), Ledger()), args.json)
+                model = plan_with_model(payload, LocalModel(), Ledger())
             elif args.resume is not None:
-                if args.approve is None:
-                    _model_preview(resume_review(payload, args.resume, answers), args.json)
-                else:
-                    plan = approve_model_review(payload, args.resume, answers, args.approve)
-                    _export(folder, plan, plan.digest)
-            elif args.approve is None:
-                decision = interpret(payload, answers)
-                if args.json:
-                    print(decision.model_dump_json(indent=2))
-                else:
-                    _preview(decision)
+                model = resume_review(payload, args.resume, answers)
+            if model and isinstance(model.decision, Blocked):
+                _model_preview(model, args.json)
+                return
+            decision = current_review(
+                model.decision if model else interpret(payload, answers),
+                draft=args.draft,
+                first=args.first_add,
+                approval=args.approve,
+            )
+            if args.approve is not None:
+                if not isinstance(decision, Review):
+                    parser.error("A complete review is required.")
+                plan = decision.proposal.plan
+                _export(folder, plan, decision.proposal.plan_sha256, decision)
+            elif model:
+                _model_preview(model.model_copy(update={"decision": decision}), args.json)
+            elif args.json:
+                print(decision.model_dump_json(indent=2))
             else:
-                plan = approved_plan(payload, answers, args.approve)
-                _export(folder, plan, plan.digest)
+                _preview(decision)
         except ValueError as exc:
             parser.error(str(exc))
         return

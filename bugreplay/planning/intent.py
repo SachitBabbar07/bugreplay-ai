@@ -33,6 +33,8 @@ class Proposal(Contract):
 
 class Review(Contract):
     status: Literal["review_required"] = "review_required"
+    revision: int = 1
+    draft_id: str | None = None
     proposal: Proposal
     approval_sha256: str
 

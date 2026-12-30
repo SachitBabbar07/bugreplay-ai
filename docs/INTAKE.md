@@ -1,6 +1,6 @@
 # From a report to a reviewed regression
 
-The default deterministic planner reads a redacted English report and proposes one local cart test. Planning works offline. It starts no browser, creates no artifacts and calls no model. The [optional local model](MODEL.md) can propose two fields using the same cart policy. Only the explicit approval command starts the [export and validation workflow](EXPORT.md).
+The default deterministic planner reads a redacted English report and proposes one local cart test. Planning works offline. An unnamed preview starts no browser, creates no artifacts and calls no model. The [optional local model](MODEL.md) can propose two fields using the same cart policy. Only the explicit approval command starts the [export and validation workflow](EXPORT.md).
 
 ## Try one missing detail
 
@@ -32,9 +32,23 @@ The planner distinguishes an unchanged amount from a general request to check th
 
 Each fact records its source as `report`, `answer`, `default` or `model`. A fact extracted from a report includes a zero-based character span with an exclusive end. Spans refer to decoded text after removing a UTF-8 byte order mark and trailing line endings. The JSON contains normalized choices and offsets, without the original wording or a predicted verdict.
 
+## Edit a draft
+
+Use a short, non-sensitive name for each incident. Compare the first two setup actions in these previews.
+
+```powershell
+$report = 'The cart subtotal stayed the same after I removed two mice.'
+$report | uv run --frozen python -m bugreplay intake --draft cart-7
+$report | uv run --frozen python -m bugreplay intake --draft cart-7 --first-add mouse
+```
+
+The second preview adds the mouse before the laptop. The quantity and removal rule stay fixed. To approve it, repeat the first command with `--approve` and the second preview's digest. Omit `--first-add` when approving. Use `--first-add laptop` on another preview to restore the original order. This creates a third revision, so the first approval stays invalid. The model path supports the same edits with `--resume`.
+
+The local CLI stores a name, random draft ID, revision number, fingerprint and setup choice in `artifacts/reviews.sqlite3`. A repeated preview of the same decision and setup keeps the same revision. A changed proposal, unresolved question or unsupported decision supersedes the previous runnable review. A rejected approval never updates the draft. Deleting the journal loses that history. An export records the approved revision and build set in `validation.json` outside the portable ZIP.
+
 ## Approval and limits
 
-The review digest covers the report, resolved facts and their sources, policy, typed plan and export scope. The CLI recomputes these before dispatch. A plan digest from `validate` or `export` cannot approve an intake review. A valid approval generates the same portable test as the matching built-in export. It does not save an account identity, maintain a revision history or prevent repeated local use of the same approval.
+The review digest covers the report, resolved facts and their sources, policy, typed plan and export scope. Named drafts also bind the draft ID and revision. The CLI recomputes these before dispatch. A plan digest from `validate` or `export` cannot approve an intake review. Unnamed previews remain stateless. This local confirmation has no account identity and can be reused while the revision remains current.
 
 Send plain UTF-8 text of up to 4,096 bytes through standard input. Only use synthetic or already redacted reports. The parser rejects some obvious links and credential markers. It is not a general redaction system. The keyword rules can miss paraphrases or misread context. Review every assumption and edit the report if the interpretation is wrong. No report text can set a destination, selector, script, price or expected verdict.
 

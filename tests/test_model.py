@@ -189,6 +189,29 @@ def test_opt_in_approval_workflow_does_not_replan_or_expose_input(tmp_path, monk
     assert export.call_args.args[1] == removal_plan(2)
 
 
+def test_model_draft_edits_reuse_interpretation_and_require_new_approval(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    fake = provider()
+    export = Mock(return_value=True)
+    monkeypatch.setattr(cli, "LocalModel", lambda: fake)
+    monkeypatch.setattr(cli, "export_case", export)
+    _intake(monkeypatch, "--draft", "cart", "--json", "--local-model")
+    first = json.loads(capsys.readouterr().out)
+    args = ("--draft", "cart", "--resume", first["resume"])
+    _intake(monkeypatch, *args, "--first-add", "mouse", "--json")
+    edited = json.loads(capsys.readouterr().out)["decision"]
+    assert edited["revision"] == 2
+    with pytest.raises(SystemExit):
+        _intake(monkeypatch, *args, "--approve", first["decision"]["approval_sha256"])
+    export.assert_not_called()
+    _intake(monkeypatch, *args, "--approve", edited["approval_sha256"])
+    fake.complete.assert_called_once()
+    export.assert_called_once()
+    assert export.call_args.args[1].steps[1].sku == "mouse"
+
+
 def test_unavailable_worker_offers_manual_path_without_silent_fallback(
     monkeypatch, capsys, tmp_path
 ):

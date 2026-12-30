@@ -2,6 +2,12 @@
 
 The [roadmap](ROADMAP.md) lists targets. Only verified work belongs here.
 
+## 30 December 2026
+
+- Added [named draft revisions](INTAKE.md#edit-a-draft) to deterministic and local model intake. Repeated previews keep the current revision. Editing the setup order and reverting it both require fresh approval. The CLI keeps review fingerprints locally and records the approved revision outside the test ZIP.
+- Confirmed that the first approval was rejected after changing a two-mouse draft to add the mouse first. Revision 2 validated on all four shops. The original and partial builds showed ₹52,000 and ₹51,000. Both correct builds showed the expected ₹50,000.
+- All 226 non-browser tests and three standalone export browser tests passed with warnings treated as errors. Lock, lint and format checks passed.
+
 ## 29 December 2026
 
 - Added an [optional local model](MODEL.md) on Windows x64. Qwen2.5-0.5B-Instruct proposes two labels. The application checks source spans, resolves missing details and constructs the approved cart plan. Clarification and approval reuse the interpretation without another inference.
