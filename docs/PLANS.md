@@ -72,4 +72,18 @@ Each case has a `stop_code` for execution interruptions and a `diagnostics` summ
 
 The runner attempts 1200 × 730 viewport images before and after removal. On a control mismatch or observation error, it can also save a failure frame if the local page is still available. All frames share an 8 MiB budget per case. A missing optional frame creates a warning. Screenshots contain the visible synthetic shop. Keep the evidence folder local.
 
+## Investigate a discrepancy
+
+Each recorded case includes an `explanation` alongside its `assessment`. The summary comes from the verifier. IDs in `explanation.evidence` are local to that case. A source ID refers to another fact in the same list. A step refers to a completed event, and a frame refers to a saved file in that case's directory.
+
+In the two-mouse partial fix, expand the row and follow **Change**. Two mice worth ₹2,000 disappear, while the subtotal falls by ₹1,000. Follow **After** to the ₹51,000 reading, **Step 7** to the observation time or **Frame** to the screenshot. **Expected** shows the ₹50,000 retained row. An HTTP 200 records the response status alone. It cannot establish what the service calculated.
+
+For optional analysis, complete the [local model setup](MODEL.md) and run `uv run --frozen --extra local-model python -m bugreplay compare --local-analysis`. Only a finished comparison with all cases verified is eligible. The CLI saves the full deterministic report before starting inference. An unchanged subtotal or a deduction of just one unit from a multi-unit line can trigger a request. Other cases keep `analysis` null.
+
+The local worker receives the measured pattern and labeled numeric observations. It has no access through the prompt to the report, build name, verdict, event text or screenshots. The reply selects two different areas to inspect and cites the corresponding fact IDs. The application supplies the check descriptions, verifies the references and rejects conflicts or extra fields. Each hypothesis is an investigation lead. The service response body and internal application state would be needed to distinguish causes.
+
+Analysis uses a separate in-memory budget for at most three calls per comparison. Each reserves up to 1,984 input and 64 output tokens with a 35-second worker timeout and zero provider fees. Unavailable weights, timeouts, invalid responses or unsupported citations leave the assessment intact. Check `analysis.status` for the outcome and `analysis.call` for usage when available.
+
+## Test the guardrails
+
 To explore the guardrails, edit a copy of the example so `before_step` points at step 6. Run `python -m bugreplay validate cart-plan.json`. Validation should exit with code 2 before creating artifacts. The test suite also checks that a valid plan with reversed setup order actually changes the recorded browser actions.

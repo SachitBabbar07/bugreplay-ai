@@ -48,6 +48,17 @@ b { font:600 12px system-ui,sans-serif; color:#ffdd95; padding:4px 10px; border-
 .FAIL { color:#ffb2a1; background:#472c2e }
 .claim { color:#c1cad6 }
 .proof { padding:20px; border-top:1px solid var(--thin) }
+.observations { font-size:14px; margin:14px 0 }
+.observations div { display:grid; grid-template-columns:85px 1fr; padding:6px 0;
+                    border-top:1px solid var(--thin) }
+dt { font-weight:600; color:#c8d5e2 }
+dd { margin:0 }
+dd small { margin-left:4px }
+dd a { white-space:nowrap }
+aside { padding:14px; border-left:3px solid #d5b677; background:#212730; font-size:14px }
+aside p { margin-top:8px }
+aside strong { color:#ffdd95 }
+:target { outline:2px solid var(--mint); outline-offset:3px; scroll-margin-block:40px }
 .pending { display:flex; justify-content:space-between; padding:12px 20px; color:var(--muted);
            border-top:1px solid var(--thin); font-size:14px }
 .diagnostics { margin-top:14px; border-top:1px solid var(--thin); padding-top:10px }

@@ -15,6 +15,7 @@ from apps.shop.cart import Build
 from apps.shop.server import live_shop
 
 from .browser import Leg, measure
+from .explanation import LocalAnalyst, analyse, explain
 from .plan import MAX_PLAN_BYTES, CartPlan, parse_plan, removal_plan
 from .planning.catalog import POLICIES, Clarification
 from .planning.drafts import current_review
@@ -27,13 +28,19 @@ from .planning.model import (
     resume_review,
 )
 from .planning.parser import MAX_REPORT_BYTES, interpret
-from .planning.provider import Ledger
+from .planning.provider import INPUT_LIMIT, OUTPUT_LIMIT, Ledger, Limits, Provider
 from .replay import export_case
 from .report import write_report
 from .verification import Check
 
 
-def run_panel(folder: Path, variation: int = 2, *, cancel: Event | None = None) -> bool:
+def run_panel(
+    folder: Path,
+    variation: int = 2,
+    *,
+    cancel: Event | None = None,
+    analyst: Provider | None = None,
+) -> bool:
     if variation not in (2, 3):
         raise ValueError("Compare one mouse with two or three.")
     plans = (removal_plan(1), removal_plan(variation))
@@ -73,6 +80,19 @@ def run_panel(folder: Path, variation: int = 2, *, cancel: Event | None = None) 
         write_report(folder, legs, started_at, plans, partial="cancelled")
         return False
     write_report(folder, legs, started_at, plans)
+    # The final deterministic report is on disk before any optional inference.
+    if analyst is not None and complete:
+        ledger = Ledger(Limits(calls=3, tokens=3 * (INPUT_LIMIT + OUTPUT_LIMIT)))
+        analyses = {}
+        for build, runs in legs.items():
+            for plan, leg in zip(plans, runs, strict=True):
+                if cancel.is_set():
+                    return False
+                analysis = analyse(explain(leg, plan), analyst, ledger)
+                if analysis:
+                    analyses[build, leg.quantity] = analysis
+                    print(f"{build:12} qty={leg.quantity}  analysis {analysis.status.value}")
+        write_report(folder, legs, started_at, plans, analyses=analyses)
     return complete
 
 
@@ -166,6 +186,9 @@ def main() -> None:
     validate.add_argument("file", type=Path)
     compare = commands.add_parser("compare", help="Launch eight isolated local browser cases.")
     compare.add_argument("--variation", type=int, choices=(2, 3), default=2)
+    compare.add_argument(
+        "--local-analysis", action="store_true", help="Suggest checks from measured cart facts."
+    )
     export = commands.add_parser("export", help="Preview or approve a standalone cart regression.")
     export.add_argument("--quantity", type=int, choices=(1, 2, 3), default=2)
     export.add_argument("--approve", metavar="SHA256", help="Confirm the displayed plan digest.")
@@ -245,7 +268,12 @@ def main() -> None:
     cancel = Event()
     previous = signal.signal(signal.SIGINT, lambda *_: cancel.set())
     try:
-        complete = run_panel(folder, args.variation, cancel=cancel)
+        complete = run_panel(
+            folder,
+            args.variation,
+            cancel=cancel,
+            analyst=LocalAnalyst() if args.local_analysis else None,
+        )
     finally:
         signal.signal(signal.SIGINT, previous)
     if cancel.is_set():

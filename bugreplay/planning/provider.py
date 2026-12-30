@@ -90,11 +90,11 @@ def _unique(pairs: list[tuple[str, object]]) -> dict:
     return result
 
 
-def parse_prediction(content: bytes) -> Prediction:
+def parse_prediction[T: Contract](content: bytes, schema: type[T]) -> T:
     if type(content) is not bytes or not 0 < len(content) <= REPLY_BYTES:
         raise ValueError("Expected a bounded JSON prediction.")
     data = json.loads(content.decode("utf-8"), object_pairs_hook=_unique)
-    return Prediction.model_validate(data)
+    return schema.model_validate(data)
 
 
 DEFAULT_LIMITS = Limits()
@@ -111,6 +111,9 @@ class Ledger:
         self.micro_usd = 0
 
     def request(self, provider: Provider, report: str) -> Prediction:
+        return self.structured(provider, report, Prediction)
+
+    def structured[T: Contract](self, provider: Provider, payload: str, schema: type[T]) -> T:
         tokens = INPUT_LIMIT + OUTPUT_LIMIT
         maximum = self.tariff.cost(RESERVATION)
         if (
@@ -125,7 +128,7 @@ class Ledger:
         status = Status.UNAVAILABLE
         usage = cost = None
         try:
-            reply = provider.complete(report)
+            reply = provider.complete(payload)
             if reply.usage is None:
                 raise ProviderError(Status.UNKNOWN_USAGE)
             usage = Usage.model_validate(reply.usage)
@@ -135,7 +138,7 @@ class Ledger:
             if usage.input_tokens > INPUT_LIMIT or usage.output_tokens > OUTPUT_LIMIT:
                 raise ProviderError(Status.OVER_LIMIT)
             try:
-                prediction = parse_prediction(reply.content)
+                prediction = parse_prediction(reply.content, schema)
             except (ValueError, RecursionError):
                 raise ProviderError(Status.INVALID) from None
             status = Status.RECEIVED

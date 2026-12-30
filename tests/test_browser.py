@@ -4,6 +4,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 from threading import Event
+from unittest.mock import Mock
 
 import pytest
 from playwright.sync_api import expect, sync_playwright
@@ -14,6 +15,7 @@ from bugreplay import cart_ui
 from bugreplay.__main__ import main, run_panel
 from bugreplay.browser import measure
 from bugreplay.plan import parse_plan, removal_plan
+from bugreplay.planning.provider import Reply, Usage
 from bugreplay.verification import Check, Verdict
 
 pytestmark = pytest.mark.browser
@@ -21,7 +23,24 @@ pytestmark = pytest.mark.browser
 
 def test_cart_panel_and_report(tmp_path: Path):
     folder = tmp_path / "evidence"
-    assert run_panel(folder)
+    deterministic = []
+
+    def suggest(payload):
+        checkpoint = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
+        deterministic.append(checkpoint)
+        if json.loads(payload)["pattern"] == "unchanged":
+            raise TimeoutError("private message")
+        return Reply(
+            b'{"primary":"quantity","evidence":"change","alternative":"calculation",'
+            b'"alternative_evidence":"expected"}',
+            Usage(input_tokens=300, output_tokens=22),
+        )
+
+    analyst = Mock()
+    analyst.complete.side_effect = suggest
+    assert run_panel(folder, analyst=analyst)
+    assert analyst.complete.call_count == len(deterministic) == 3
+    assert all(s["status"] == "complete" and s["recorded_cases"] == 8 for s in deterministic)
     data = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
     assert data["schema_version"] == 2
     assert data["status"] == "complete"
@@ -49,6 +68,16 @@ def test_cart_panel_and_report(tmp_path: Path):
             assert result["assessment"]["expected_paise"] == 5_000_000
             assert result["assessment"]["check"] == check
             assert result["assessment"]["verdict"] == verdict
+            saved = deterministic[0]["builds"][name][qty - 1]
+            assert saved["analysis"] is None
+            assert saved == {**result, "analysis": None}
+            assert result["explanation"]["summary"] == result["assessment"]["reason"]
+            if check == Check.PASS:
+                assert result["analysis"] is None
+            elif name == "original":
+                assert result["analysis"]["status"] == "timeout"
+            else:
+                assert result["analysis"]["hypotheses"][0]["area"] == "quantity"
             plan = removal_plan(qty)
             assert result["plan_digest"] == plan.digest
             assert result["stopped_at_step"] is None
@@ -73,6 +102,16 @@ def test_cart_panel_and_report(tmp_path: Path):
             page.locator("summary").nth(5).click()
             expect(page.locator("details[open]")).to_contain_text("Different discrepancy")
             expect(page.locator("details[open]")).to_contain_text("cart 200")
+            expect(page.locator("details[open] aside")).to_contain_text("Alternative")
+            assert page.locator('a[href^="#"]').evaluate_all(
+                "(links) => links.every(a => document.querySelectorAll(a.hash).length === 1)"
+            )
+            page.get_by_role("link", name="See change").click()
+            expect(page.locator(":target")).to_contain_text("₹2,000.00")
+            page.locator(":target").get_by_role("link", name="After").click()
+            expect(page.locator(":target")).to_contain_text("₹51,000.00")
+            page.locator(":target").get_by_role("link", name="Step 7").click()
+            expect(page.locator(":target")).to_contain_text("Read remaining rows")
             assert page.locator("details[open] img").evaluate_all(
                 "(images) => images.map(im => im.naturalWidth)"
             ) == [1200, 1200]

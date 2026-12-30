@@ -9,6 +9,7 @@ from typing import Literal
 
 from .artifacts import write_checkpoint
 from .browser import Leg
+from .explanation import Analysis, Explanation, explain, money
 from .plan import CartPlan
 from .verification import Check, Verdict
 
@@ -17,15 +18,41 @@ def _build_label(build: str) -> str:
     return {"partial": "Partial fix", "alternative": "Alternate fix"}.get(build, build.title())
 
 
-def money(paise: int | None) -> str:
-    if paise is None:
-        return "—"
-    whole, fraction = divmod(abs(paise), 100)
-    sign = "-" if paise < 0 else ""
-    return f"{sign}₹{whole:,}.{fraction:02}"
+def _observations(path: str, explanation: Explanation) -> str:
+    items = []
+    for fact in explanation.evidence:
+        links = []
+        if fact.step is not None:
+            links.append(f'<a href="#{path}-step-{fact.step}">Step {fact.step}</a>')
+        if fact.frame:
+            links.append(f'<a href="{path}/{escape(fact.frame)}">Frame</a>')
+        links.extend(f'<a href="#{path}-{key}">{key.title()}</a>' for key in fact.sources)
+        items.append(
+            f'<div id="{path}-{fact.id}"><dt>{fact.id.title()}</dt>'
+            f"<dd>{escape(fact.detail)} <small>{' · '.join(links)}</small></dd></div>"
+        )
+    return '<dl class="observations">' + "".join(items) + "</dl>"
 
 
-def _row(build: str, leg: Leg) -> str:
+def _hypotheses(path: str, analysis: Analysis | None) -> str:
+    if analysis is None:
+        return ""
+    if not analysis.hypotheses:
+        return f"<p>Optional analysis unavailable ({escape(analysis.status.value)}).</p>"
+    items = "".join(
+        f"<p><strong>{label}</strong><br>{escape(item.possibility)} "
+        f'<a href="#{path}-{item.evidence_id}">See {item.evidence_id}</a><br>'
+        f"{escape(item.check)}</p>"
+        for label, item in zip(("Hypothesis", "Alternative"), analysis.hypotheses, strict=True)
+    )
+    return (
+        "<aside><strong>Checks suggested by the local model</strong>"
+        f"<p>{escape(analysis.limitation)}</p>"
+        f"{items}</aside>"
+    )
+
+
+def _row(build: str, leg: Leg, explanation: Explanation, analysis: Analysis | None) -> str:
     decision = leg.assessment
     if decision is None:
         raise ValueError("The report requires a completed measurement.")
@@ -54,7 +81,8 @@ def _row(build: str, leg: Leg) -> str:
         if frame in leg.frames
     )
     steps = "".join(
-        f'<li value="{item.step}">{escape(item.action)} <small>+{item.elapsed_ms} ms</small></li>'
+        f'<li id="{path}-step-{item.step}" value="{item.step}">'
+        f"{escape(item.action)} <small>+{item.elapsed_ms} ms</small></li>"
         for item in leg.events
     )
     warnings = "".join(f"<p>{escape(warning)}</p>" for warning in leg.warnings)
@@ -79,10 +107,12 @@ def _row(build: str, leg: Leg) -> str:
         <span class="claim">{claim}</span>
       </summary>
       <div class="proof">
-        <strong>{stopped}{escape(decision.reason)}</strong>
+        <strong>{stopped}{escape(explanation.summary)}</strong>
         <p><small title="{escape(leg.plan_digest)}">Plan {escape(leg.plan_digest[:12])}</small>
            <small> · {leg.elapsed_ms} ms · {leg.frame_bytes:,} screenshot bytes</small></p>
         {warnings}
+        {_observations(path, explanation)}
+        {_hypotheses(path, analysis)}
         <div class="frames">{frames}</div>
         <ol>{steps}</ol>
         <p class="diagnostics"><small>{diagnostics}<br>{responses}</small></p>
@@ -120,6 +150,7 @@ def write_report(
     plans: tuple[CartPlan, ...],
     *,
     partial: Literal["running", "cancelled"] | None = None,
+    analyses: dict[tuple[str, int], Analysis] | None = None,
 ) -> None:
     expected = [(plan.quantity, plan.digest) for plan in plans]
     for runs in legs.values():
@@ -134,6 +165,22 @@ def write_report(
         for leg in runs
     )
     status = partial or ("incomplete" if unverified else "complete")
+    analyses = analyses or {}
+    explanations = {
+        (build, leg.quantity): explain(leg, plans[index])
+        for build, runs in legs.items()
+        for index, leg in enumerate(runs)
+    }
+
+    def record(build: str, leg: Leg) -> dict:
+        key = (build, leg.quantity)
+        analysis = analyses.get(key)
+        return {
+            **asdict(leg),
+            "explanation": asdict(explanations[key]),
+            "analysis": analysis.model_dump(mode="json") if analysis else None,
+        }
+
     data = {
         "schema_version": 2,
         "status": status,
@@ -142,7 +189,7 @@ def write_report(
         "started_at": started_at,
         "rule": plans[0].rule,
         "plans": {plan.digest: plan.model_dump(mode="json") for plan in plans},
-        "builds": {key: [asdict(leg) for leg in runs] for key, runs in legs.items()},
+        "builds": {key: [record(key, leg) for leg in runs] for key, runs in legs.items()},
     }
     if status == "complete":
         headline, message = _finding(legs)
@@ -158,7 +205,7 @@ def write_report(
         title = "1 mouse" if quantity == 1 else f"{quantity} mice"
         pending = "Not started" if status == "cancelled" else "Awaiting result"
         rows = "".join(
-            _row(build, runs[index])
+            _row(build, runs[index], explanations[build, quantity], analyses.get((build, quantity)))
             if len(runs) > index
             else f'<div class="pending"><bdi>{escape(_build_label(build))}</bdi>{pending}</div>'
             for build, runs in legs.items()

@@ -20,7 +20,7 @@ uv run --frozen playwright install chromium --only-shell
 uv run --frozen python -m bugreplay compare
 ```
 
-Open the printed `index.html` path. Expand a row to compare the screenshots, prices and action timings. Each run has its own directory under `artifacts/` with a machine-readable `evidence.json` and a local report. Keep its relative folders together.
+Open the printed `index.html` path. Expand a row to compare the screenshots, prices and action timings. Follow **Change** to the before and after readings, then select a step or captured frame. Each run has its own directory under `artifacts/` with a machine-readable `evidence.json` and a local report. Keep its relative folders together.
 
 The report path appears at startup. Reload the page to see results after each case. Press **Ctrl+C** to stop the comparison. The CLI finishes cleanup, keeps earlier results, marks any interrupted case as cancelled and exits with code 130. Cases that never started have no measurements. Cancellation can take a few seconds while a browser operation returns.
 
@@ -38,7 +38,7 @@ $report | uv run --frozen python -m bugreplay intake --answer surface=cart
 
 The first command asks where the issue occurred. The second shows the rule, assumptions, quantity and exact actions. Neither starts Chromium. After reviewing, repeat the second command with the printed `--approve` option to export the regression and run it across four local builds. Any change to the report or answers requires a fresh review.
 
-Use `uv run --frozen python -m bugreplay policies` to inspect the catalog. See [report intake](docs/INTAKE.md) for machine-readable responses, clarification choices and limits.
+Add `--draft cart-7` to track revisions. Preview a different setup order with `--draft cart-7 --first-add mouse`. A previous approval stays invalid even after restoring the original order. See [editing a draft](docs/INTAKE.md#edit-a-draft) for the approval command and local storage details. Use `uv run --frozen python -m bugreplay policies` to inspect the catalog.
 
 ### Try a local language model
 
@@ -50,6 +50,14 @@ $report | uv run --frozen --extra local-model python -m bugreplay intake --local
 ```
 
 The CLI checks those suggestions against the report and the catalog. It can ask for a missing detail or stop on a conflict. Keep the printed `--resume` value for clarification and approval. These steps reuse the original interpretation without another model call. The model has no browser tools and cannot choose a verdict.
+
+To investigate a measured failure, run the comparison with optional [local analysis](docs/PLANS.md#investigate-a-discrepancy).
+
+```powershell
+uv run --frozen --extra local-model python -m bugreplay compare --local-analysis
+```
+
+The runner saves the deterministic results first. On supported discrepancies, the model selects two possible explanations from a short catalog. Each suggestion links to the measurement behind it and includes a way to test it. The report remains usable if inference fails.
 
 ## Inspect the plan
 
@@ -115,6 +123,6 @@ Run `uv run --frozen pytest -m "not browser"` for the faster API and verificatio
 
 The project currently supports one policy for removing an entire cart line. Every build receives the same typed plan for a given quantity. Each case gets a new browser process, a fresh context and an active local shop binding. Browser routing is a secondary guard. The lab cannot safely run arbitrary websites and exposes no user-entered target URL.
 
-English intake defaults to deterministic rules and requires explicit local approval for report-driven execution. Optional model assistance currently covers two fields in the cart policy. Persistent approvals, durable jobs, the live web application and broader evaluation are planned. The screenshot documents local execution of authored examples. It does not establish accuracy on unseen reports.
+English intake defaults to deterministic rules and requires explicit local approval for report-driven execution. Named drafts track revisions on this machine. Account-scoped approvals, durable jobs, the live web application and broader evaluation are planned. The screenshot documents local execution of authored examples. It does not establish accuracy on unseen reports.
 
 [Delivery roadmap](docs/ROADMAP.md) · [Implementation record](docs/PROGRESS.md) · [CI runs](https://github.com/SachitBabbar07/bugreplay-ai/actions)

@@ -40,15 +40,21 @@ SYSTEM = (
 
 
 class LocalModel:
+    system = SYSTEM
+    schema = Prediction
+
+    def data(self, report: str) -> str:
+        return json.dumps({"report": report}, ensure_ascii=False)
+
     def complete(self, report: str) -> Reply:
         if not MODEL_PATH.is_file():
             raise ProviderError(Status.UNAVAILABLE)
         request = {
             "path": str(MODEL_PATH),
             "sha256": CHECKSUM,
-            "system": SYSTEM,
-            "data": json.dumps({"report": report}, ensure_ascii=False),
-            "schema": Prediction.model_json_schema(),
+            "system": self.system,
+            "data": self.data(report),
+            "schema": self.schema.model_json_schema(),
             "input_limit": INPUT_LIMIT,
             "output_limit": OUTPUT_LIMIT,
         }

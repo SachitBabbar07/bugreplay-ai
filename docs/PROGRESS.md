@@ -6,7 +6,9 @@ The [roadmap](ROADMAP.md) lists targets. Only verified work belongs here.
 
 - Added [named draft revisions](INTAKE.md#edit-a-draft) to deterministic and local model intake. Repeated previews keep the current revision. Editing the setup order and reverting it both require fresh approval. The CLI keeps review fingerprints locally and records the approved revision outside the test ZIP.
 - Confirmed that the first approval was rejected after changing a two-mouse draft to add the mouse first. Revision 2 validated on all four shops. The original and partial builds showed ₹52,000 and ₹51,000. Both correct builds showed the expected ₹50,000.
-- All 226 non-browser tests and three standalone export browser tests passed with warnings treated as errors. Lock, lint and format checks passed.
+- Finished the [evidence-linked explanations](PLANS.md#investigate-a-discrepancy) just after midnight on 31 December. The comparison saves deterministic results first. Recorded steps, screenshots and arithmetic are linked within each case. Optional suggestions must cite the measurements and include an alternative and a check for each possibility.
+- Verified an eight-case comparison with the local CPU model. All three eligible failures returned supported suggestions using 767 input and 63 output tokens in total. The partial fix still failed the sum check with an inconclusive verdict for the unchanged-subtotal claim. These authored cases demonstrate the integration only.
+- All 259 local tests passed with warnings treated as errors, including 19 browser tests. Lock, lint and format checks passed. Tested stale approvals, provider timeouts, invalid citations and attempts to supply a verdict. Checked the expanded report at five widths from 320 to 1,280 pixels. Next is the PostgreSQL schema and session-scoped API.
 
 ## 29 December 2026
 
