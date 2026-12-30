@@ -2,6 +2,13 @@
 
 The [roadmap](ROADMAP.md) lists targets. Only verified work belongs here.
 
+## 31 December 2026
+
+- Applied the first Alembic migration to an empty PostgreSQL 18.7 database. Verified schema parity, then exercised upgrade, downgrade and re-upgrade in a new schema. The [local API guide](API.md) covers both disposable and persistent lab databases.
+- Added one-hour demo sessions, owner-scoped report revisions, explicit approvals and experiment snapshots. Recreated the HTTP service with fresh connections to the same database. Both sessions retained access to their own experiments, received 404 for the other session's experiment and received 401 after logout.
+- Four simultaneous submissions with the same key created one experiment, one job and one event. An injected error on the event insert rolled back all three writes and a retry succeeded. The API stops at `queued`. Use the CLI for browser execution until the worker is connected.
+- Verified the documented PowerShell flow over loopback. All 278 tests passed locally with warnings treated as errors, covering 252 fast tests, seven PostgreSQL tests and 19 browser tests. Lock, lint and format checks passed. Next is worker leasing, attempt history and stale-worker rejection.
+
 ## 30 December 2026
 
 - Added [named draft revisions](INTAKE.md#edit-a-draft) to deterministic and local model intake. Repeated previews keep the current revision. Editing the setup order and reverting it both require fresh approval. The CLI keeps review fingerprints locally and records the approved revision outside the test ZIP.

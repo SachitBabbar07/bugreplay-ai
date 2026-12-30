@@ -60,8 +60,14 @@ def _revision(
             "INSERT INTO revisions VALUES (?, ?, ?, ?, ?)",
             (name, number, draft_id, fingerprint, setup),
         )
+    return bind_revision(decision, draft_id, number, setup)
+
+
+def bind_revision(decision: Decision, draft_id: str, number: int, setup: str) -> Decision:
+    """Bind a freshly interpreted decision to one CLI draft or one server-owned report."""
     if not isinstance(decision, Review):
         return decision
+    fingerprint = sha256(decision.model_dump_json().encode()).hexdigest()
     proposal = _proposal(decision.proposal, setup)
     material = f"draft-v1\0{draft_id}\0{number}\0{fingerprint}\0{proposal.plan_sha256}"
     return Review(

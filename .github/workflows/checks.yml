@@ -27,6 +27,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run --frozen ruff check .
       - run: uv run --frozen ruff format --check .
-      - run: uv run --frozen pytest -q -m "not browser" -W error
+      - run: uv run --frozen pytest -q -m "not browser and not postgres" -W error
+      - run: uv run --frozen python scripts/postgres_lab.py test
       - run: uv run --frozen playwright install chromium --only-shell
       - run: uv run --frozen pytest -q -m browser -W error

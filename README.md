@@ -59,6 +59,18 @@ uv run --frozen --extra local-model python -m bugreplay compare --local-analysis
 
 The runner saves the deterministic results first. On supported discrepancies, the model selects two possible explanations from a short catalog. Each suggestion links to the measurement behind it and includes a way to test it. The report remains usable if inference fails.
 
+## Try the local API
+
+The [demo API](docs/API.md) gives each session a separate project. A reviewer can submit a report, answer a question, approve a revision and queue its experiment. The API saves the experiment, job and first event together. The worker is still planned, so use the CLI for an immediate replay.
+
+With PostgreSQL binaries available in `private/pgsql/bin` or via `PGBIN`, run the following for a disposable database and API on loopback.
+
+```powershell
+uv run --frozen python scripts/postgres_lab.py serve
+```
+
+Follow the [PowerShell walkthrough](docs/API.md#try-a-review) in a second terminal. The disposable database is removed on normal shutdown. The CLI comparison works without PostgreSQL.
+
 ## Inspect the plan
 
 Preview a plan, check a JSON file offline, or try a different quantity in the controlled experiment.
@@ -117,12 +129,12 @@ uv run --frozen ruff format --check .
 uv run --frozen pytest -q -W error
 ```
 
-Run `uv run --frozen pytest -m "not browser"` for the faster API and verification tests. If Chromium is missing after a dependency change, rerun the Playwright installation command above.
+Run `uv run --frozen pytest -m "not browser and not postgres"` for the fast suite. Run `uv run --frozen python scripts/postgres_lab.py test` for migrations and database integration tests. If Chromium is missing after a dependency change, rerun the Playwright installation command above.
 
 ## Current limits
 
 The project currently supports one policy for removing an entire cart line. Every build receives the same typed plan for a given quantity. Each case gets a new browser process, a fresh context and an active local shop binding. Browser routing is a secondary guard. The lab cannot safely run arbitrary websites and exposes no user-entered target URL.
 
-English intake defaults to deterministic rules and requires explicit local approval for report-driven execution. Named drafts track revisions on this machine. Account-scoped approvals, durable jobs, the live web application and broader evaluation are planned. The screenshot documents local execution of authored examples. It does not establish accuracy on unseen reports.
+English intake defaults to deterministic rules and requires explicit local approval for report-driven execution. CLI drafts and API reviews have separate histories. The API uses expiring local demo sessions. Worker recovery, the live web application and broader evaluation are planned. The screenshot documents local execution of authored examples. It does not establish accuracy on unseen reports.
 
 [Delivery roadmap](docs/ROADMAP.md) · [Implementation record](docs/PROGRESS.md) · [CI runs](https://github.com/SachitBabbar07/bugreplay-ai/actions)
